@@ -1,0 +1,97 @@
+// 开始菜单：试玩入口
+export class StartMenuScene {
+  constructor() {
+    this.buttons = null;
+    this.assetsReady = false;
+    this.loadDone = 0;
+    this.loadTotal = 0;
+  }
+
+  setLoadProgress(done, total, ready = false) {
+    this.loadDone = done | 0;
+    this.loadTotal = total | 0;
+    this.assetsReady = !!ready;
+  }
+
+  draw(renderer) {
+    const ctx = renderer.ctx;
+    const W = renderer.designWidth;
+    const H = renderer.designHeight;
+    const ready = this.assetsReady;
+
+    ctx.save();
+
+    const g = ctx.createLinearGradient(0, 0, 0, H);
+    g.addColorStop(0, '#1a140f');
+    g.addColorStop(0.45, '#2c2118');
+    g.addColorStop(1, '#3d2a1a');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, H);
+
+    const glow = ctx.createRadialGradient(W / 2, H * 0.18, 10, W / 2, H * 0.18, W * 0.7);
+    glow.addColorStop(0, 'rgba(255, 213, 120, 0.22)');
+    glow.addColorStop(1, 'rgba(255, 213, 120, 0)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, W, H * 0.55);
+
+    ctx.fillStyle = '#ffe7a8';
+    ctx.font = 'bold 42px Georgia, "Songti SC", serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('想玩一百遍沙威玛', W / 2, H * 0.22);
+
+    ctx.fillStyle = 'rgba(245, 230, 200, 0.72)';
+    ctx.font = '15px sans-serif';
+    ctx.fillText('我就知道你想玩沙威玛', W / 2, H * 0.22 + 42);
+
+    const btnW = 240;
+    const btnH = 48;
+    const bx = (W - btnW) / 2;
+    const by = H * 0.42;
+
+    ctx.globalAlpha = ready ? 1 : 0.38;
+    ctx.fillStyle = 'rgba(255, 213, 74, 0.14)';
+    ctx.strokeStyle = '#ffd54a';
+    ctx.lineWidth = 2;
+    ctx.fillRect(bx, by, btnW, btnH);
+    ctx.strokeRect(bx, by, btnW, btnH);
+    ctx.fillStyle = '#ffe7a8';
+    ctx.font = 'bold 17px sans-serif';
+    ctx.fillText('开始试玩', W / 2, by + btnH / 2 + 1);
+    ctx.globalAlpha = 1;
+    this.buttons = {
+      startA: { x: bx, y: by, w: btnW, h: btnH, needsReady: true },
+    };
+
+    ctx.fillStyle = ready ? 'rgba(125, 206, 160, 0.9)' : 'rgba(245, 230, 200, 0.85)';
+    ctx.font = '14px sans-serif';
+    const tipY = by + btnH + 28;
+    if (!ready) {
+      const total = Math.max(1, this.loadTotal);
+      const pct = Math.min(100, Math.round((this.loadDone / total) * 100));
+      ctx.fillText(`资源加载中… ${pct}%`, W / 2, tipY);
+      const barW = 200;
+      const barH = 8;
+      const barX = (W - barW) / 2;
+      const barY = tipY + 16;
+      ctx.fillStyle = 'rgba(0,0,0,0.45)';
+      ctx.fillRect(barX, barY, barW, barH);
+      ctx.fillStyle = '#ffd54a';
+      ctx.fillRect(barX, barY, barW * (pct / 100), barH);
+    } else {
+      ctx.fillText('资源已就绪，可以开始试玩', W / 2, tipY);
+    }
+
+    ctx.restore();
+  }
+
+  /** @returns {'startA'|null} */
+  hitTest(px, py) {
+    if (!this.buttons || !this.assetsReady) return null;
+    const b = this.buttons.startA;
+    if (b && px >= b.x && px <= b.x + b.w && py >= b.y && py <= b.y + b.h) {
+      return 'startA';
+    }
+    return null;
+  }
+}

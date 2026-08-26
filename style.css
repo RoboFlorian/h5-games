@@ -1,0 +1,97 @@
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background-color: #1a1a2e;
+  /* 防止移动端选中文字和默认拖拽行为 */
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+}
+
+#gameCanvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* 右侧属性面板（Debug 编辑模式使用） */
+#inspectorPanel {
+  position: fixed;
+  top: 80px;
+  right: 10px;
+  width: 230px;
+  max-height: calc(100% - 100px);
+  overflow-y: auto;
+  background: rgba(20, 20, 30, 0.92);
+  color: #eee;
+  font-family: sans-serif;
+  font-size: 12px;
+  border: 1px solid #ff0;
+  border-radius: 6px;
+  z-index: 9999;
+  user-select: text;
+  -webkit-user-select: text;
+  touch-action: auto;
+  box-shadow: 0 4px 16px rgba(0,0,0,0.5);
+}
+#inspectorPanel .ins-header {
+  padding: 8px 10px;
+  font-weight: bold;
+  background: #222;
+  color: #ff0;
+  border-bottom: 1px solid #444;
+  border-radius: 6px 6px 0 0;
+}
+#inspectorPanel .ins-body {
+  padding: 8px 10px;
+}
+#inspectorPanel .ins-row {
+  display: flex;
+  align-items: center;
+  margin-bottom: 6px;
+  gap: 6px;
+}
+#inspectorPanel .ins-row label {
+  flex: 1;
+  min-width: 0;
+  font-size: 11px;
+  color: #bbb;
+}
+#inspectorPanel .ins-row input[type="number"] {
+  flex: 1.4;
+  background: #111;
+  color: #fff;
+  border: 1px solid #555;
+  border-radius: 3px;
+  padding: 3px 5px;
+  font-size: 12px;
+  width: 100%;
+  box-sizing: border-box;
+  user-select: text;
+  -webkit-user-select: text;
+  pointer-events: auto;
+}
+#inspectorPanel .ins-row input[type="number"]:disabled {
+  opacity: 0.5;
+  background: #222;
+  cursor: not-allowed;
+}
+#inspectorPanel .ins-row input[type="color"] {
+  width: 32px;
+  height: 20px;
+  border: 1px solid #555;
+  border-radius: 3px;
+  background: transparent;
+  cursor: pointer;
+  padding: 0;
+}
+#inspectorPanel .ins-row.ins-readonly label {
+  color: #888;
+}

@@ -1,0 +1,158 @@
+{
+  "_version": 23,
+  "mode": "A",
+  "design": {
+    "width": 390,
+    "height": 844
+  },
+  "assets": {
+    "backgroundUp": "./assets/ui/bgup.png",
+    "backgroundDown": "./assets/ui/bgdown.png"
+  },
+  "materialItem": {
+    "sprite": "pl_water.png",
+    "itemScale": 0.25,
+    "positions": [
+      {
+        "id": "mp0",
+        "x": 56,
+        "y": 575,
+        "itemScale": 0.25
+      },
+      {
+        "id": "mp1",
+        "x": 149,
+        "y": 575,
+        "itemScale": 0.25
+      },
+      {
+        "id": "mp2",
+        "x": 242,
+        "y": 575,
+        "itemScale": 0.25
+      },
+      {
+        "id": "mp3",
+        "x": 336,
+        "y": 575,
+        "itemScale": 0.25
+      },
+      {
+        "id": "mp4",
+        "x": 57,
+        "y": 666,
+        "itemScale": 0.25
+      },
+      {
+        "id": "mp5",
+        "x": 149,
+        "y": 666,
+        "itemScale": 0.25
+      },
+      {
+        "id": "mp6",
+        "x": 242,
+        "y": 666,
+        "itemScale": 0.25
+      },
+      {
+        "id": "mp7",
+        "x": 335,
+        "y": 666,
+        "itemScale": 0.25
+      },
+      {
+        "id": "mp8",
+        "x": 57,
+        "y": 760,
+        "itemScale": 0.25
+      },
+      {
+        "id": "mp9",
+        "x": 150,
+        "y": 760,
+        "itemScale": 0.25
+      },
+      {
+        "id": "mp10",
+        "x": 242,
+        "y": 760,
+        "itemScale": 0.25
+      },
+      {
+        "id": "mp11",
+        "x": 335,
+        "y": 760,
+        "itemScale": 0.25
+      }
+    ]
+  },
+  "customers": {
+    "itemScale": 0.2,
+    "previewSprite": "human1.png",
+    "positions": [
+      {
+        "id": "cs0",
+        "x": 80,
+        "y": 347,
+        "itemScale": 0.2
+      },
+      {
+        "id": "cs1",
+        "x": 200,
+        "y": 347,
+        "itemScale": 0.2
+      },
+      {
+        "id": "cs2",
+        "x": 320,
+        "y": 347,
+        "itemScale": 0.2
+      }
+    ]
+  },
+  "stations": {
+    "itemScale": 0.22,
+    "deliverSprite": "sp_tea.png",
+    "craftResultSprite": "sp_tea.png",
+    "craft": [
+      { "id": "craftL0", "x": 45, "y": 455, "itemScale": 0.22 },
+      { "id": "craftL1", "x": 145, "y": 455, "itemScale": 0.22 },
+      { "id": "craftR0", "x": 245, "y": 455, "itemScale": 0.22 },
+      { "id": "craftR1", "x": 345, "y": 455, "itemScale": 0.22 },
+      { "id": "craftResult", "x": 195, "y": 455, "itemScale": 0.28 }
+    ],
+    "deliver": [
+      {
+        "id": "deliver0",
+        "x": 40,
+        "y": 337,
+        "itemScale": 0.35
+      },
+      {
+        "id": "deliver1",
+        "x": 120,
+        "y": 337,
+        "itemScale": 0.35
+      },
+      {
+        "id": "deliver2",
+        "x": 200,
+        "y": 337,
+        "itemScale": 0.35
+      },
+      {
+        "id": "deliver3",
+        "x": 280,
+        "y": 337,
+        "itemScale": 0.35
+      },
+      {
+        "id": "deliver4",
+        "x": 360,
+        "y": 337,
+        "itemScale": 0.35
+      }
+    ]
+  }
+}
