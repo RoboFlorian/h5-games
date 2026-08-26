@@ -43,18 +43,17 @@ export function layoutBackgroundUrls(layout) {
   return [...new Set(urls.filter(Boolean))];
 }
 
-/** 开局前应全部就绪的资源 */
+/** 开局前必须就绪的资源（不含狐狸特效） */
 export function allBootUrls(layout) {
   return [...new Set([
     ...layoutBackgroundUrls(layout),
     ...customerUrls(),
     ...modeAItemUrls(),
-    ...foxUrls(),
   ])];
 }
 
 /**
- * 菜单阶段完整预载
+ * 菜单阶段预载：可玩资源等齐；狐狸帧后台加载不挡开始
  * @param {{ layout?: object, onProgress?: (done: number, total: number) => void }} opts
  */
 export async function preloadAllGameAssets(opts = {}) {
@@ -62,17 +61,18 @@ export async function preloadAllGameAssets(opts = {}) {
   const total = urls.length;
   if (!total) {
     opts.onProgress?.(0, 0);
-    return;
+  } else {
+    let done = 0;
+    opts.onProgress?.(0, total);
+    await Promise.all(urls.map(async (url) => {
+      await loadImage(url, { bake: false });
+      done += 1;
+      opts.onProgress?.(done, total);
+    }));
   }
 
-  let done = 0;
-  opts.onProgress?.(0, total);
-
-  await Promise.all(urls.map(async (url) => {
-    await loadImage(url, { bake: false });
-    done += 1;
-    opts.onProgress?.(done, total);
-  }));
+  // 合成狐狸动画：后台预热，失败不影响开局
+  void loadImages(foxUrls(), { bake: false });
 }
 
 /** 模式 A 全量等待 */

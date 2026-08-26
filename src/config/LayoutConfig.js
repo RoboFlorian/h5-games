@@ -164,7 +164,7 @@ export async function hydrateLayoutFromFile() {
 
 async function hydrateOne() {
   try {
-    const res = await fetch(`${FILE_A}?t=${Date.now()}`, { cache: 'no-store' });
+    const res = await fetch(FILE_A);
     if (!res.ok) {
       return loadLayoutConfig();
     }

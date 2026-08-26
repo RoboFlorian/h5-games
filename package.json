@@ -1,0 +1,13 @@
+{
+  "name": "h5-games",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "esbuild src/main.js --bundle --format=esm --minify --outfile=game.bundle.js",
+    "compress-assets": "node scripts/compress-assets.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0",
+    "sharp": "^0.33.5"
+  }
+}
