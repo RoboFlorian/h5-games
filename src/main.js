@@ -1,9 +1,11 @@
 // 入口：创建 Game、加载布局并启动
 import { Game } from './core/Game.js';
 import { InspectorPanel } from './editor/InspectorPanel.js';
+import { bindBrowserGuard } from './core/BrowserGuard.js';
 
 document.addEventListener('DOMContentLoaded', async () => {
   const canvas = document.getElementById('gameCanvas');
+  bindBrowserGuard(canvas);
   const game = new Game(canvas);
 
   // 以 layout-config-a/b.json 为准，避免各浏览器 localStorage 各用各的旧配置

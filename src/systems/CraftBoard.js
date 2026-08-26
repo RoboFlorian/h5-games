@@ -1,16 +1,44 @@
-// 模式 A 制作板：左右各一对遮罩槽 + 中间成品；成对凑齐后撞击合成，再拖到交付
+// 模式 A 制作板（原 CraftBoard + CraftBoardBase）：左右各一对遮罩槽 + 中间成品
 import { loadLayoutConfig } from '../config/LayoutConfig.js';
 import { MATERIALS, DRINKS, findRecipe, getItem, isDrinkEnabled } from '../config/GameConfig.js';
 import { CombineImpactVFX, warmupCombineVfx } from '../resources/CombineImpactVFX.js';
 import { itemUrl, bindImages, getCachedImage, loadImage } from '../resources/AssetCache.js';
-import { prebakeDarkSilhouette, prebakeDarkSilhouettes } from '../resources/SpriteShadow.js';
-import { spriteAt, markerHit, EMPTY_HIT_STATION as EMPTY_HIT } from '../core/SpriteGeom.js';
-import { CraftBoardBase } from './CraftBoardBase.js';
+import { prebakeDarkSilhouette, prebakeDarkSilhouettes, spriteAt, markerHit, EMPTY_HIT_STATION as EMPTY_HIT } from '../resources/sprite.js';
+import { Toast } from '../ui/Toast.js';
 import {
   drawCombineVfx as drawCombineVfxLayer,
   drawCraftBoard,
   drawDrink,
 } from './CraftBoardDraw.js';
+
+class CraftBoardBase {
+  constructor(onReady) {
+    this.onReady = onReady;
+    this.images = {};
+    this._toast = new Toast();
+  }
+
+  getSlotScale(slot, defaultScale = 1) {
+    if (slot && slot.itemScale != null) return slot.itemScale;
+    return defaultScale;
+  }
+
+  showToast(text, onFrame, y0 = 760) {
+    this._toast.show(text, onFrame, { y0 });
+  }
+
+  clearToast() {
+    this._toast.clear();
+  }
+
+  hasActiveToast() {
+    return this._toast.hasActiveToast();
+  }
+
+  drawOverlay(renderer) {
+    this._toast.draw(renderer);
+  }
+}
 
 const ING_IDS = ['craftL0', 'craftL1', 'craftR0', 'craftR1'];
 const PAIR_L = ['craftL0', 'craftL1'];

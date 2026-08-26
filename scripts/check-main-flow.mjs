@@ -31,7 +31,7 @@ for (const f of files) {
 // 主流程符号抽检
 const { Game } = await import(pathToFileURL(join(root, 'src/core/Game.js')).href);
 const { randRange, nextSpawnAfterAttempt, nextSpawnAfterLeave } = await import(
-  pathToFileURL(join(root, 'src/core/CustomerSpawnSchedule.js')).href
+  pathToFileURL(join(root, 'src/systems/customers.js')).href
 );
 const { drawGameFrame } = await import(pathToFileURL(join(root, 'src/core/GameDraw.js')).href);
 const { bindPlayPointer } = await import(pathToFileURL(join(root, 'src/core/PlayInput.js')).href);

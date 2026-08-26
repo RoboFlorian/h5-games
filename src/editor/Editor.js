@@ -12,13 +12,11 @@ import {
   syncStationDisplay,
   getPointScale,
   setPointScale,
-} from './EditorLayout.js';
-import {
   cloneLayout,
   getActiveLayout,
   isToolAllowed,
   reloadGameFromEditorConfig,
-} from './EditorLayoutStrategy.js';
+} from './layout.js';
 
 export class Editor {
   constructor(game) {

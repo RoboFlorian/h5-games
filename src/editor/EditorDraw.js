@@ -7,9 +7,11 @@ import {
 } from '../config/LayoutConfig.js';
 import {
   cloneLayout,
-  getEditorTools,
+  getActiveLayout,
+  isToolAllowed,
   reloadGameFromEditorConfig,
-} from './EditorLayoutStrategy.js';
+  getEditorTools,
+} from './layout.js';
 
 export const HANDLE_SIZE = 14;
 export const HANDLE_HALF = HANDLE_SIZE / 2;

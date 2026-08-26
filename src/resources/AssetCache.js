@@ -1,5 +1,5 @@
 // 全局图片资源池：同路径只加载一次，onload 合并通知
-import { prebakeDarkSilhouette } from './SpriteShadow.js';
+import { prebakeDarkSilhouette } from '../resources/sprite.js';
 
 /** @type {Map<string, { img: HTMLImageElement, promise: Promise<HTMLImageElement>, ready: boolean }>} */
 const CACHE = new Map();

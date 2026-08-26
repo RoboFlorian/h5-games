@@ -3,13 +3,12 @@ import { Renderer } from './Renderer.js';
 import { Editor } from '../editor/Editor.js';
 import { loadLayoutConfig, hydrateLayoutFromFile } from '../config/LayoutConfig.js';
 import { RecipeBook } from '../resources/RecipeBook.js';
-import { CustomerManager } from '../systems/CustomerManager.js';
+import { CustomerManager, nextSpawnAfterLeave, nextSpawnAfterAttempt, randRange } from '../systems/customers.js';
 import { StartMenuScene } from '../scenes/StartMenuScene.js';
 import { SettlementScene } from '../scenes/SettlementScene.js';
-import { PlaySceneA } from '../scenes/PlaySceneA.js';
+import { PlayScene } from '../scenes/PlayScene.js';
 import { onAssetsChanged } from '../resources/AssetCache.js';
 import { preloadModeA, preloadAllGameAssets } from '../resources/AssetManifest.js';
-import { nextSpawnAfterLeave, nextSpawnAfterAttempt, randRange } from './CustomerSpawnSchedule.js';
 import { bindPlayPointer } from './PlayInput.js';
 import { drawGameFrame } from './GameDraw.js';
 import { countOrderDemandFromCustomers } from '../systems/MaterialSpawnPolicy.js';
@@ -36,7 +35,7 @@ export class Game {
     this.customers.onNeedGameTick = () => this._ensureGameLoop();
 
     // 玩法场景（原模式 A）
-    this.playSceneA = new PlaySceneA(this);
+    this.playSceneA = new PlayScene(this);
     this.craftMode = 'A';
 
     // 点单看原料桌；补货看场上订单缺什么
@@ -78,12 +77,48 @@ export class Game {
     this._preloadPromise = null;
 
     this.handleResize();
-    window.addEventListener('resize', () => this.handleResize());
+    this._bindVisibleViewport();
     this.recipeBook.bindInput(canvas, (e) => this._screenToDesign(e));
     this.customers.setSpawnLocked(true);
 
     // 资源就绪合并通知 → 每帧最多重绘一次
     this._unsubAssets = onAssetsChanged(() => this.requestDraw());
+  }
+
+  /**
+   * 读取浏览器「真正看得见」的宽高（扣掉地址栏/底栏后的区域）。
+   * @returns {{ w: number, h: number, left: number, top: number }}
+   */
+  _getVisibleViewport() {
+    const vv = window.visualViewport;
+    if (vv && vv.width > 0 && vv.height > 0) {
+      return {
+        w: Math.round(vv.width),
+        h: Math.round(vv.height),
+        left: vv.offsetLeft || 0,
+        top: vv.offsetTop || 0,
+      };
+    }
+    return {
+      w: Math.round(window.innerWidth || 1),
+      h: Math.round(window.innerHeight || 1),
+      left: 0,
+      top: 0,
+    };
+  }
+
+  /** 监听可见区变化：旋转、地址栏显隐、visualViewport 滚动 */
+  _bindVisibleViewport() {
+    if (this._viewportBound) return;
+    this._viewportBound = true;
+    const onChange = () => this.handleResize();
+    window.addEventListener('resize', onChange);
+    window.addEventListener('orientationchange', onChange);
+    const vv = window.visualViewport;
+    if (vv) {
+      vv.addEventListener('resize', onChange);
+      vv.addEventListener('scroll', onChange);
+    }
   }
 
   /**
@@ -198,7 +233,23 @@ export class Game {
   }
 
   handleResize() {
-    this.renderer.resize(window.innerWidth, window.innerHeight);
+    const { w, h, left, top } = this._getVisibleViewport();
+    const bs = getComputedStyle(document.body);
+    const padL = parseFloat(bs.paddingLeft) || 0;
+    const padR = parseFloat(bs.paddingRight) || 0;
+    const padT = parseFloat(bs.paddingTop) || 0;
+    const padB = parseFloat(bs.paddingBottom) || 0;
+    const canvas = this.renderer.canvas;
+    // 贴住 visualViewport，并再让出刘海/底部安全区
+    canvas.style.position = 'fixed';
+    canvas.style.left = `${left + padL}px`;
+    canvas.style.top = `${top + padT}px`;
+    canvas.style.right = 'auto';
+    canvas.style.bottom = 'auto';
+    this.renderer.resize(
+      Math.max(1, w - padL - padR),
+      Math.max(1, h - padT - padB)
+    );
     this._bookUnderlayOk = false;
     this.draw();
   }

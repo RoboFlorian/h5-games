@@ -1,7 +1,6 @@
 // 模式 A 制作板绘制：alpha 遮罩对 + 加号、原料、撞击动效、交付
 import { getItem } from '../config/GameConfig.js';
-import { drawSpriteSilhouette, drawSpriteWithShadow, drawSpriteLite } from '../resources/SpriteShadow.js';
-import { drawSpriteWithEdgeHighlight } from '../resources/SpriteEdgeHighlight.js';
+import { drawSpriteSilhouette, drawSpriteWithShadow, drawSpriteLite, drawSpriteWithEdgeHighlight } from '../resources/sprite.js';
 
 const PAIR_L = ['craftL0', 'craftL1'];
 const PAIR_R = ['craftR0', 'craftR1'];

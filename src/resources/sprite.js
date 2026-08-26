@@ -1,3 +1,54 @@
+// 精灵工具（原 SpriteGeom + SpriteShadow + SpriteEdgeHighlight）
+
+// 精灵命中框：中心锚点 / 脚底锚点、空位点击区
+
+export const EMPTY_HIT_MATERIAL = 28;
+export const EMPTY_HIT_STATION = 36;
+
+/**
+ * @param {number} cx
+ * @param {number} cy
+ * @param {HTMLImageElement|null} img
+ * @param {number} scale
+ * @param {{ anchor?: 'center'|'feet', emptyHit?: number }} [options]
+ */
+export function spriteAt(cx, cy, img, scale, options = {}) {
+  const anchor = options.anchor || 'center';
+  const empty = options.emptyHit ?? EMPTY_HIT_STATION;
+
+  if (img && img.complete && img.naturalWidth > 0) {
+    const w = img.naturalWidth * scale;
+    const h = img.naturalHeight * scale;
+    if (anchor === 'feet') {
+      return { x: cx - w / 2, y: cy - h, w, h, cx, cy, img, scale };
+    }
+    return { x: cx - w / 2, y: cy - h / 2, w, h, cx, cy, img, scale };
+  }
+
+  return {
+    x: cx - empty / 2,
+    y: anchor === 'feet' ? cy - empty : cy - empty / 2,
+    w: empty,
+    h: empty,
+    cx,
+    cy,
+    img: null,
+    scale,
+  };
+}
+
+/** 空槽位固定点击矩形（与是否有图无关） */
+export function markerHit(cx, cy, size = EMPTY_HIT_STATION) {
+  return {
+    x: cx - size / 2,
+    y: cy - size / 2,
+    w: size,
+    h: size,
+    cx,
+    cy,
+  };
+}
+
 // 无阴影贴图的落地投影：接触椭圆 + 廉价剪影偏移（避免 shadowBlur）
 
 const DARK_SILHOUETTE_CACHE = new WeakMap();
@@ -154,4 +205,123 @@ export function drawSpriteWithShadow(ctx, img, x, y, w, h, options = {}) {
   }
 
   ctx.drawImage(img, x, y, w, h);
+}
+
+// 贴图边缘高亮：预烘焙描边（避免每帧数十次 drawImage + shadowBlur）
+
+const SILHOUETTE_CACHE = new WeakMap();
+const OUTLINE_BAKE_CACHE = new WeakMap();
+
+function parseHexColor(hex) {
+  const h = String(hex || '#ffd54a').replace('#', '');
+  const full = h.length === 3 ? h.split('').map(c => c + c).join('') : h.padEnd(6, '0').slice(0, 6);
+  return {
+    r: parseInt(full.slice(0, 2), 16) || 0,
+    g: parseInt(full.slice(2, 4), 16) || 0,
+    b: parseInt(full.slice(4, 6), 16) || 0,
+  };
+}
+
+function getColoredSilhouette(img, color) {
+  let byColor = SILHOUETTE_CACHE.get(img);
+  if (!byColor) {
+    byColor = new Map();
+    SILHOUETTE_CACHE.set(img, byColor);
+  }
+  if (byColor.has(color)) return byColor.get(color);
+
+  const w = img.naturalWidth;
+  const h = img.naturalHeight;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(img, 0, 0);
+  const imageData = ctx.getImageData(0, 0, w, h);
+  const d = imageData.data;
+  const { r, g, b } = parseHexColor(color);
+  for (let i = 0; i < d.length; i += 4) {
+    if (d[i + 3] >= ALPHA_MIN) {
+      d[i] = r;
+      d[i + 1] = g;
+      d[i + 2] = b;
+      d[i + 3] = 255;
+    } else {
+      d[i + 3] = 0;
+    }
+  }
+  ctx.putImageData(imageData, 0, 0);
+  byColor.set(color, canvas);
+  return canvas;
+}
+
+/** 预烘焙：描边 + 原图，拖拽时每帧只画一次 */
+function getBakedOutline(img, color, thickness) {
+  let byKey = OUTLINE_BAKE_CACHE.get(img);
+  if (!byKey) {
+    byKey = new Map();
+    OUTLINE_BAKE_CACHE.set(img, byKey);
+  }
+  const key = `${color}|${thickness}`;
+  if (byKey.has(key)) return byKey.get(key);
+
+  const nw = img.naturalWidth;
+  const nh = img.naturalHeight;
+  const pad = thickness + 1;
+  const canvas = document.createElement('canvas');
+  canvas.width = nw + pad * 2;
+  canvas.height = nh + pad * 2;
+  const ctx = canvas.getContext('2d');
+  const sil = getColoredSilhouette(img, color);
+  const steps = 8;
+  for (let radius = 1; radius <= thickness; radius++) {
+    for (let i = 0; i < steps; i++) {
+      const a = (i / steps) * Math.PI * 2;
+      ctx.drawImage(sil, pad + Math.cos(a) * radius, pad + Math.sin(a) * radius);
+    }
+  }
+  ctx.drawImage(img, pad, pad);
+
+  const baked = { canvas, pad, nw, nh };
+  byKey.set(key, baked);
+  return baked;
+}
+
+/**
+ * 绘制贴图边缘高亮（可选落地阴影）
+ */
+export function drawSpriteWithEdgeHighlight(ctx, img, x, y, w, h, options = {}) {
+  const color = options.color ?? '#ffd54a';
+  const thickness = options.thickness ?? 3;
+  const drawImage = options.drawImage !== false;
+  const shadow = options.shadow !== false;
+
+  if (!ctx || !img || !img.complete || !(img.naturalWidth > 0)) return;
+
+  if (shadow) {
+    drawSpriteContactShadow(ctx, x, y, w, h);
+  }
+
+  if (!drawImage) {
+    const sil = getColoredSilhouette(img, color);
+    const steps = 8;
+    for (let radius = 1; radius <= thickness; radius++) {
+      for (let i = 0; i < steps; i++) {
+        const a = (i / steps) * Math.PI * 2;
+        ctx.drawImage(sil, x + Math.cos(a) * radius, y + Math.sin(a) * radius, w, h);
+      }
+    }
+    return;
+  }
+
+  const baked = getBakedOutline(img, color, thickness);
+  const sx = w / baked.nw;
+  const sy = h / baked.nh;
+  ctx.drawImage(
+    baked.canvas,
+    x - baked.pad * sx,
+    y - baked.pad * sy,
+    w + baked.pad * 2 * sx,
+    h + baked.pad * 2 * sy
+  );
 }

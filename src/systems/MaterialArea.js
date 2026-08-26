@@ -1,10 +1,8 @@
 // 模式 A 原料区：9 种固定原料 + 3 空位；每种 3 次使用，用尽变灰，长按 3 秒恢复
 import { loadLayoutConfig } from '../config/LayoutConfig.js';
 import { MATERIALS } from '../config/GameConfig.js';
-import { drawSpriteWithEdgeHighlight } from '../resources/SpriteEdgeHighlight.js';
-import { drawSpriteWithShadow, drawSpriteLite, prebakeDarkSilhouette } from '../resources/SpriteShadow.js';
+import { drawSpriteWithEdgeHighlight, drawSpriteWithShadow, drawSpriteLite, prebakeDarkSilhouette, spriteAt, markerHit, EMPTY_HIT_MATERIAL as EMPTY_HIT } from '../resources/sprite.js';
 import { itemUrl, loadImage, getCachedImage } from '../resources/AssetCache.js';
-import { spriteAt, markerHit, EMPTY_HIT_MATERIAL as EMPTY_HIT } from '../core/SpriteGeom.js';
 
 export const MATERIAL_MAX_USES = 3;
 /** 右列三格为空位（底图 4×3，不改坐标） */

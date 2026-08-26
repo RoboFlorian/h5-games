@@ -1,8 +1,102 @@
-// 模式 A 玩法：点原料自动填入空闲合成侧；合成后拖成品到交付；原料用尽长按恢复
+// 玩法场景（原 PlaySceneA + PlaySceneBase + drawSplitBackground）
 import { MaterialArea } from '../systems/MaterialArea.js';
 import { CraftBoard } from '../systems/CraftBoard.js';
 import { loadLayoutConfig } from '../config/LayoutConfig.js';
-import { PlaySceneBase } from './PlaySceneBase.js';
+import { loadImage, getCachedImage } from '../resources/AssetCache.js';
+
+
+// 上下分屏背景：上图 → 顾客层 → 下图
+
+/**
+ * @param {import('./Renderer.js').Renderer} renderer
+ * @param {HTMLImageElement|null} bgUp
+ * @param {HTMLImageElement|null} bgDown
+ * @param {{
+ *   customers?: { draw: Function, drawMarkers: Function } | null,
+ *   hideCustomers?: boolean,
+ *   showCustomerMarkers?: boolean,
+ *   layer?: 'all' | 'up' | 'down',
+ * }} [options]
+ */
+function drawSplitBackground(renderer, bgUp, bgDown, options = {}) {
+  const W = renderer.designWidth;
+  const H = renderer.designHeight;
+  const layer = options.layer || 'all';
+  const upOk = bgUp && bgUp.complete && bgUp.naturalWidth > 0;
+  const downOk = bgDown && bgDown.complete && bgDown.naturalWidth > 0;
+
+  let upH = H * 0.4;
+  let downY = upH;
+  let downH = H - upH;
+  if (upOk && downOk) {
+    const total = bgUp.naturalHeight + bgDown.naturalHeight;
+    upH = H * (bgUp.naturalHeight / total);
+    downY = upH;
+    downH = H - upH;
+  }
+
+  if (layer === 'all' || layer === 'up') {
+    if (upOk) renderer.drawImage(bgUp, 0, 0, W, upH);
+    else if (!downOk && layer === 'up') return;
+  }
+
+  if (layer === 'all') {
+    if (!options.hideCustomers && options.customers) {
+      options.customers.draw(renderer);
+    }
+    if (options.showCustomerMarkers && options.customers) {
+      options.customers.drawMarkers(renderer);
+    }
+  }
+
+  if (layer === 'all' || layer === 'down') {
+    if (downOk) renderer.drawImage(bgDown, 0, downY, W, downH);
+  }
+}
+
+
+class PlaySceneBase {
+  constructor(game, mode) {
+    this.game = game;
+    this.id = mode;
+    this.bgUpImage = null;
+    this.bgDownImage = null;
+    this._bgUpUrl = null;
+    this._bgDownUrl = null;
+  }
+
+  _setBackgrounds(upUrl, downUrl) {
+    this._bgUpUrl = upUrl;
+    this._bgDownUrl = downUrl;
+    this.bgUpImage = getCachedImage(upUrl);
+    this.bgDownImage = getCachedImage(downUrl);
+  }
+
+  applyBackgroundFromConfig(cfg, defaults = {}) {
+    const up = cfg?.assets?.backgroundUp || defaults.up || './assets/ui/bgup.png';
+    const down = cfg?.assets?.backgroundDown || defaults.down || './assets/ui/bgdown.png';
+    this._setBackgrounds(up, down);
+  }
+
+  ensureBackgroundAssets() {
+    if (this._bgUpUrl) {
+      loadImage(this._bgUpUrl).then((img) => { this.bgUpImage = img; });
+    }
+    if (this._bgDownUrl) {
+      loadImage(this._bgDownUrl).then((img) => { this.bgDownImage = img; });
+    }
+  }
+
+  drawBackground(renderer, options = {}) {
+    drawSplitBackground(renderer, this.bgUpImage, this.bgDownImage, options);
+  }
+
+  /** 子类可覆盖：返回 true 表示本帧需要重绘（如长按进度环） */
+  tickGameplay() {
+    return false;
+  }
+}
+
 
 const LONG_PRESS_MS = 3000;
 /** 拖成品：较小阈值，稍动即视为拖动 */
@@ -10,7 +104,7 @@ const DRAG_SLOP = 10;
 /** 长按补货：允许手指自然抖动，轻微滑动不取消 */
 const LONG_PRESS_MOVE_SLOP = 36;
 
-export class PlaySceneA extends PlaySceneBase {
+export class PlayScene extends PlaySceneBase {
   constructor(game) {
     super(game, 'A');
 

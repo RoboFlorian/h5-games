@@ -7,18 +7,36 @@
 html, body {
   width: 100%;
   height: 100%;
+  height: 100dvh;
+  max-height: 100dvh;
   overflow: hidden;
   background-color: #1a1a2e;
+  /* 刘海 / 底部手势条：内容避开系统安全区 */
+  padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px)
+    env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
   /* 防止移动端选中文字和默认拖拽行为 */
   user-select: none;
   -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-user-drag: none;
+  user-drag: none;
   touch-action: none;
+  overscroll-behavior: none;
+  position: fixed;
+  inset: 0;
 }
 
 #gameCanvas {
   display: block;
+  /* 实际宽高由 JS 按 visualViewport 写入，这里只做兜底 */
   width: 100%;
   height: 100%;
+  touch-action: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-user-drag: none;
+  user-drag: none;
 }
 
 /* 右侧属性面板（Debug 编辑模式使用） */

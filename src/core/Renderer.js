@@ -1,4 +1,4 @@
-// Canvas 渲染：设计分辨率适配与绘制工具
+// Canvas 渲染：游戏坐标固定；屏幕用 contain 装进真实可见区
 import { loadLayoutConfig } from '../config/LayoutConfig.js';
 
 export class Renderer {
@@ -8,38 +8,45 @@ export class Renderer {
 
     const cfg = loadLayoutConfig();
 
-    // 固定游戏坐标系（从配置读取）
+    // 固定游戏坐标系（业务层位置/大小都用这套，不是屏幕像素）
     this.designWidth = cfg.design.width;
     this.designHeight = cfg.design.height;
 
-    // 当前屏幕实际尺寸（CSS 像素）
+    // 当前可见区尺寸（CSS 像素，已扣浏览器栏）
     this.screenWidth = 0;
     this.screenHeight = 0;
 
-    // 游戏→屏幕：cover 模式（铺满屏幕，可能裁切上下或左右）
+    // 游戏→屏幕：contain（完整可见，可能上下或左右留边）
     this.scale = 1;
     this.offsetX = 0;
     this.offsetY = 0;
 
-    // 供业务层读取的游戏空间宽高
+    // 供业务层读取的游戏空间宽高（恒等于设计分辨率）
     this.width = this.designWidth;
     this.height = this.designHeight;
   }
 
+  /**
+   * @param {number} screenWidth 可见区宽（CSS 像素）
+   * @param {number} screenHeight 可见区高（CSS 像素）
+   */
   resize(screenWidth, screenHeight) {
-    this.screenWidth = screenWidth;
-    this.screenHeight = screenHeight;
+    this.screenWidth = Math.max(1, screenWidth);
+    this.screenHeight = Math.max(1, screenHeight);
 
-    // cover：整局内容一起铺满，背景与 UI 对齐，不再左右留黑边
-    this.scale = Math.max(screenWidth / this.designWidth, screenHeight / this.designHeight);
-    this.offsetX = (screenWidth - this.designWidth * this.scale) / 2;
-    this.offsetY = (screenHeight - this.designHeight * this.scale) / 2;
+    // contain：整局 390×844 完整落入可见区，不被裁切、不被顶/底栏挡住
+    this.scale = Math.min(
+      this.screenWidth / this.designWidth,
+      this.screenHeight / this.designHeight
+    );
+    this.offsetX = (this.screenWidth - this.designWidth * this.scale) / 2;
+    this.offsetY = (this.screenHeight - this.designHeight * this.scale) / 2;
 
     const dpr = window.devicePixelRatio || 1;
-    this.canvas.width = screenWidth * dpr;
-    this.canvas.height = screenHeight * dpr;
-    this.canvas.style.width = `${screenWidth}px`;
-    this.canvas.style.height = `${screenHeight}px`;
+    this.canvas.width = Math.round(this.screenWidth * dpr);
+    this.canvas.height = Math.round(this.screenHeight * dpr);
+    this.canvas.style.width = `${this.screenWidth}px`;
+    this.canvas.style.height = `${this.screenHeight}px`;
 
     this.applyDesignTransform();
 
@@ -66,8 +73,8 @@ export class Renderer {
   }
 
   /**
-   * 顾客进/离场用：设计坐标里要走出「当前屏幕可见区」多少像素。
-   * cover 裁切左右时，可见左缘在 -offsetX/scale。
+   * 顾客进/离场用：设计坐标里要走出「当前屏幕可见区」多少。
+   * contain 时一般不裁左右；若仍有负 offset 则补上裁切量。
    */
   getOffscreenMarginX() {
     const cropLeft = this.offsetX < 0 ? Math.ceil(-this.offsetX / this.scale) : 0;
@@ -100,7 +107,7 @@ export class Renderer {
     this.ctx.fillText(text, x + w / 2, y + h / 2);
   }
 
-  /** 屏幕指针事件 → 设计坐标（游戏里的 x/y） */
+  /** 屏幕指针事件 → 游戏坐标（设计分辨率里的 x/y） */
   screenToDesign(e) {
     const rect = this.canvas.getBoundingClientRect();
     let sx;
