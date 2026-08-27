@@ -381,8 +381,8 @@ export class Editor {
         : (p.id === 'craftResult'
           ? '成品位'
           : (String(p.id).startsWith('craftL')
-            ? '左合成位'
-            : (String(p.id).startsWith('craftR') ? '右合成位' : '合成点')));
+            ? '合成位'
+            : '合成点'));
       return {
         type: 'station',
         label: `${title} ${p.id}`,

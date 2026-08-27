@@ -1,4 +1,4 @@
-// 模式 A 制作板（原 CraftBoard + CraftBoardBase）：左右各一对遮罩槽 + 中间成品
+// 模式 A 制作板：单组两槽合成 + 交付区
 import { loadLayoutConfig } from '../config/LayoutConfig.js';
 import { MATERIALS, DRINKS, findRecipe, getItem, isDrinkEnabled } from '../config/GameConfig.js';
 import { CombineImpactVFX, warmupCombineVfx } from '../resources/CombineImpactVFX.js';
@@ -40,9 +40,11 @@ class CraftBoardBase {
   }
 }
 
-const ING_IDS = ['craftL0', 'craftL1', 'craftR0', 'craftR1'];
-const PAIR_L = ['craftL0', 'craftL1'];
-const PAIR_R = ['craftR0', 'craftR1'];
+export const CRAFT_SIDES = ['L'];
+export const CRAFT_PAIRS = {
+  L: ['craftL0', 'craftL1'],
+};
+export const ING_IDS = ['craftL0', 'craftL1'];
 
 export class CraftBoard extends CraftBoardBase {
   constructor(onReady) {
@@ -52,14 +54,14 @@ export class CraftBoard extends CraftBoardBase {
     this.defaultScale = 0.22;
 
     /** @type {(null|{id:string,name?:string})[]} 与 getIngredientSlots 对齐 */
-    this.craftContents = [null, null, null, null];
+    this.craftContents = [null, null];
     this.deliverContents = [];
 
     this.combineVfx = null;
-    /** 合成动画所属侧：'L' | 'R' | null */
+    /** 合成动画所属工位：'L' | null */
     this.combineSide = null;
-    /** 左右独立成品：出现在各自 + 号位置 @type {{ L: null|object, R: null|object }} */
-    this.pendingBySide = { L: null, R: null };
+    /** 唯一成品槽 @type {{ L: null|object }} */
+    this.pendingBySide = { L: null };
     this._vfxGen = 0;
     this._imagesLoaded = false;
     /** 合成动画绘制参数（复用实例，避免每次 new 闭包） */
@@ -108,13 +110,14 @@ export class CraftBoard extends CraftBoardBase {
     const map = new Map(this.craftSlots.map(s => [s.id, s]));
     this._ingredientSlots = ING_IDS.map(id => map.get(id)).filter(Boolean);
     this._plusCenters = [];
-    for (const pair of [PAIR_L, PAIR_R]) {
+    for (const side of CRAFT_SIDES) {
+      const pair = CRAFT_PAIRS[side];
       const a = map.get(pair[0]);
       const b = map.get(pair[1]);
       if (!a || !b) continue;
       this._plusCenters.push({
         pair,
-        side: pair === PAIR_L ? 'L' : 'R',
+        side,
         x: (a.x + b.x) / 2,
         y: (a.y + b.y) / 2,
       });
@@ -220,12 +223,12 @@ export class CraftBoard extends CraftBoardBase {
   }
 
   resetPlay() {
-    const n = this.getIngredientSlots().length || 4;
+    const n = this.getIngredientSlots().length || ING_IDS.length;
     this.craftContents = Array.from({ length: n }, () => null);
     this.deliverContents = this.deliverSlots.map(() => null);
     this._vfxGen += 1;
     this._disposeCombineVfx();
-    this.pendingBySide = { L: null, R: null };
+    this.pendingBySide = { L: null };
     this._vfxLabel = null;
     this.clearToast();
   }
@@ -240,11 +243,11 @@ export class CraftBoard extends CraftBoardBase {
   }
 
   get hasAnyPending() {
-    return !!(this.pendingBySide.L || this.pendingBySide.R);
+    return CRAFT_SIDES.some(s => this.pendingBySide[s]);
   }
 
   getPendingList() {
-    return [this.pendingBySide.L, this.pendingBySide.R].filter(Boolean);
+    return CRAFT_SIDES.map(s => this.pendingBySide[s]).filter(Boolean);
   }
 
   get isBusy() {
@@ -252,13 +255,12 @@ export class CraftBoard extends CraftBoardBase {
   }
 
   get isCraftLocked() {
-    // 不再整板锁死：左右独立；仅两侧都忙时视为全锁
-    return this.isSidePadsHidden('L') && this.isSidePadsHidden('R');
+    return CRAFT_SIDES.every(s => this.isSidePadsHidden(s));
   }
 
   /**
-   * 某一侧是否在「合成中 / 成品待交付」——只藏该侧阴影与 +
-   * @param {'L'|'R'} side
+   * 某一工位是否在「合成中 / 成品待交付」——只藏该工位阴影与 +
+   * @param {'L'} side
    */
   isSidePadsHidden(side) {
     if (!side) return false;
@@ -270,23 +272,28 @@ export class CraftBoard extends CraftBoardBase {
     return false;
   }
 
-  /** 左右两侧阴影都藏着（兼容旧逻辑） */
+  /** 全部工位阴影都藏着（兼容旧逻辑） */
   get hideCraftPads() {
-    return this.isSidePadsHidden('L') && this.isSidePadsHidden('R');
+    return CRAFT_SIDES.every(s => this.isSidePadsHidden(s));
+  }
+
+  getPairForSide(side) {
+    return side ? CRAFT_PAIRS[side] || null : null;
   }
 
   getPairSide(pairIds) {
     if (!pairIds) return null;
-    if (pairIds === PAIR_L || pairIds[0] === 'craftL0') return 'L';
-    if (pairIds === PAIR_R || pairIds[0] === 'craftR0') return 'R';
-    if (PAIR_L.includes(pairIds[0])) return 'L';
-    if (PAIR_R.includes(pairIds[0])) return 'R';
+    for (const side of CRAFT_SIDES) {
+      const pair = CRAFT_PAIRS[side];
+      if (pair === pairIds || pair[0] === pairIds[0]) return side;
+    }
     return null;
   }
 
   getSideOfSlotId(slotId) {
-    if (PAIR_L.includes(slotId)) return 'L';
-    if (PAIR_R.includes(slotId)) return 'R';
+    for (const side of CRAFT_SIDES) {
+      if (CRAFT_PAIRS[side].includes(slotId)) return side;
+    }
     return null;
   }
 
@@ -352,7 +359,7 @@ export class CraftBoard extends CraftBoardBase {
     return this.getIngredientSlotsOrdered();
   }
 
-  /** 稳定顺序：L0 L1 R0 R1 */
+  /** 稳定顺序：L0 L1 */
   getIngredientSlotsOrdered() {
     return this._ingredientSlots;
   }
@@ -374,9 +381,8 @@ export class CraftBoard extends CraftBoardBase {
   }
 
   getPairIds(slotId) {
-    if (PAIR_L.includes(slotId)) return PAIR_L;
-    if (PAIR_R.includes(slotId)) return PAIR_R;
-    return null;
+    const side = this.getSideOfSlotId(slotId);
+    return side ? CRAFT_PAIRS[side] : null;
   }
 
   getPlusCenters() {
@@ -453,13 +459,13 @@ export class CraftBoard extends CraftBoardBase {
   /**
    * @param {Function} onFrame
    * @param {number|null} slotIndex
-   * @param {'L'|'R'|null} side 指定拖的是哪一侧成品；缺省取任意
+   * @param {'L'|null} side 指定成品槽；缺省取任意
    */
   trySendPendingToDeliver(onFrame, slotIndex = null, side = null) {
     if (this.combineVfx?.active) return false;
     let key = side;
     if (!key || !this.pendingBySide[key]) {
-      key = this.pendingBySide.L ? 'L' : (this.pendingBySide.R ? 'R' : null);
+      key = CRAFT_SIDES.find(s => this.pendingBySide[s]) || null;
     }
     const pending = key ? this.pendingBySide[key] : null;
     if (!pending) return false;
@@ -534,7 +540,8 @@ export class CraftBoard extends CraftBoardBase {
   }
 
   _sideFilledCount(side) {
-    const pair = side === 'L' ? PAIR_L : PAIR_R;
+    const pair = this.getPairForSide(side);
+    if (!pair) return 0;
     let n = 0;
     for (const id of pair) {
       const i = this._indexOfSlotId(id);
@@ -544,27 +551,27 @@ export class CraftBoard extends CraftBoardBase {
   }
 
   /**
-   * 自动选合成侧：优先把已放 1 个原料的一侧凑齐；否则优先左，再右。
-   * @returns {'L'|'R'|null}
+   * 自动选合成工位：优先凑齐已放 1 个原料的工位；否则从左到右找空位。
+   * @returns {'L'|null}
    */
   pickAutoFillSide() {
-    for (const side of ['L', 'R']) {
+    for (const side of CRAFT_SIDES) {
       if (!this.isSideSelectable(side)) continue;
       if (this.getNextEmptySlotIndexOnSide(side) < 0) continue;
       if (this._sideFilledCount(side) === 1) return side;
     }
-    for (const side of ['L', 'R']) {
+    for (const side of CRAFT_SIDES) {
       if (!this.isSideSelectable(side)) continue;
       if (this.getNextEmptySlotIndexOnSide(side) >= 0) return side;
     }
     return null;
   }
 
-  /** 点选左/右合成区（含阴影槽与 + 号）——编辑器/兼容保留 */
+  /** 点选左/中/右合成区（含阴影槽与 + 号）——编辑器/兼容保留 */
   pickCraftSide(px, py) {
-    for (const side of ['L', 'R']) {
+    for (const side of CRAFT_SIDES) {
       if (!this.isSideSelectable(side)) continue;
-      const pair = side === 'L' ? PAIR_L : PAIR_R;
+      const pair = this.getPairForSide(side);
       for (const id of pair) {
         const idx = this._indexOfSlotId(id);
         const slot = this.getIngredientSlotsOrdered()[idx];
@@ -586,7 +593,8 @@ export class CraftBoard extends CraftBoardBase {
   }
 
   getNextEmptySlotIndexOnSide(side) {
-    const pair = side === 'L' ? PAIR_L : PAIR_R;
+    const pair = this.getPairForSide(side);
+    if (!pair) return -1;
     for (const id of pair) {
       const i = this._indexOfSlotId(id);
       if (i >= 0 && !this.craftContents[i]) return i;
@@ -876,11 +884,11 @@ export class CraftBoard extends CraftBoardBase {
     if (onFrame) onFrame();
   }
 
-  /** 检查左右是否有已放满且可合成的一对 */
+  /** 检查各工位是否有已放满且可合成的一对 */
   _tryMergeWaitingPairs(onFrame) {
     if (this.combineVfx?.active) return;
-    for (const pair of [PAIR_L, PAIR_R]) {
-      const side = this.getPairSide(pair);
+    for (const side of CRAFT_SIDES) {
+      const pair = this.getPairForSide(side);
       if (this.isSidePadsHidden(side)) continue;
       const i0 = this._indexOfSlotId(pair[0]);
       const i1 = this._indexOfSlotId(pair[1]);

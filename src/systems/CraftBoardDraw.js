@@ -1,9 +1,6 @@
-// 模式 A 制作板绘制：alpha 遮罩对 + 加号、原料、撞击动效、交付
+// 模式 A 制作板绘制：原料、撞击动效、交付
 import { getItem } from '../config/GameConfig.js';
-import { drawSpriteSilhouette, drawSpriteWithShadow, drawSpriteLite, drawSpriteWithEdgeHighlight } from '../resources/sprite.js';
-
-const PAIR_L = ['craftL0', 'craftL1'];
-const PAIR_R = ['craftR0', 'craftR1'];
+import { drawSpriteWithShadow, drawSpriteLite, drawSpriteWithEdgeHighlight } from '../resources/sprite.js';
 
 /** @param {import('./CraftBoard.js').CraftBoard} board */
 export function drawCombineVfx(board, renderer) {
@@ -32,31 +29,6 @@ export function drawCraftBoard(board, renderer, options = {}) {
     }
   }
 
-  // 玩法遮罩：按侧独立——左合成成功只藏左 1/2，右合成成功只藏右 3/4
-  if (options.showCraftPads) {
-    const slots = board.getIngredientSlotsOrdered();
-    for (let i = 0; i < slots.length; i++) {
-      const slot = slots[i];
-      if (!slot) continue;
-      const side = board.getSideOfSlotId(slot.id);
-      if (board.isSidePadsHidden(side)) continue;
-      const occupied = !!board.craftContents[i];
-      // 有原料时阴影被盖住（不画）；空槽画素材罐子形状阴影
-      if (!occupied) drawAlphaMask(board, renderer, slot);
-    }
-    if (options.selectedCraftSide) {
-      drawSelectedSideHighlight(board, renderer, options.selectedCraftSide);
-    }
-    for (const plus of board.getPlusCenters()) {
-      const side = plus.side || board.getPairSide(plus.pair);
-      if (board.isSidePadsHidden(side)) continue;
-      const i0 = board._indexOfSlotId(plus.pair[0]);
-      const i1 = board._indexOfSlotId(plus.pair[1]);
-      const bothFull = i0 >= 0 && i1 >= 0 && board.craftContents[i0] && board.craftContents[i1];
-      if (!bothFull) drawPlusSign(renderer, plus.x, plus.y);
-    }
-  }
-
   if (hidePlay) return;
 
   const vfxLive = !!(board.combineVfx?.active);
@@ -69,7 +41,7 @@ export function drawCraftBoard(board, renderer, options = {}) {
   // 原料（合成动画中跳过正在撞击的那一对）
   const slots = board.getIngredientSlotsOrdered();
   const busyPair = (vfxLive && !options.skipVfx && board.combineSide)
-    ? (board.combineSide === 'L' ? PAIR_L : PAIR_R)
+    ? board.getPairForSide(board.combineSide)
     : null;
   for (let i = 0; i < slots.length; i++) {
     const content = board.craftContents[i];
@@ -122,61 +94,6 @@ export function drawStationSprite(ctx, img, x, y, w, h, options = {}) {
   ctx.save();
   ctx.fillStyle = 'rgba(255,255,255,0.25)';
   ctx.fillRect(x, y, w, h);
-  ctx.restore();
-}
-
-/** 空槽：画预烘焙遮罩（每槽只烘焙一次，避免每帧缩放剪影） */
-function drawAlphaMask(board, renderer, slot) {
-  const hit = board._maskHitBySlotId.get(slot.id);
-  if (hit?.maskCanvas) {
-    renderer.ctx.drawImage(hit.maskCanvas, hit.x, hit.y);
-    return;
-  }
-  const preview = board.getCraftIngredientPreviewScreen(slot);
-  if (preview?.img) {
-    drawSpriteSilhouette(
-      renderer.ctx,
-      preview.img,
-      preview.x,
-      preview.y,
-      preview.w,
-      preview.h,
-      { opacity: 0.42 }
-    );
-  }
-}
-
-function drawPlusSign(renderer, x, y) {
-  const ctx = renderer.ctx;
-  const arm = 10;
-  const thick = 3;
-  ctx.save();
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.88)';
-  // 不用 shadowBlur（全屏重绘时极慢）
-  ctx.fillRect(x - arm, y - thick / 2, arm * 2, thick);
-  ctx.fillRect(x - thick / 2, y - arm, thick, arm * 2);
-  ctx.restore();
-}
-
-/** 当前选中的左/右合成侧：两个阴影槽描边高亮 */
-function drawSelectedSideHighlight(board, renderer, side) {
-  if (!side || !board.isSideSelectable(side)) return;
-  const pair = side === 'L' ? PAIR_L : PAIR_R;
-  const ctx = renderer.ctx;
-  ctx.save();
-  ctx.strokeStyle = '#7dcea0';
-  ctx.lineWidth = 3;
-  ctx.setLineDash([6, 4]);
-  const pad = 5;
-  for (const id of pair) {
-    const idx = board._indexOfSlotId(id);
-    const slot = board.getIngredientSlotsOrdered()[idx];
-    if (!slot) continue;
-    const m = board.getCraftDropHitRect(slot);
-    if (!m) continue;
-    ctx.strokeRect(m.x - pad, m.y - pad, m.w + pad * 2, m.h + pad * 2);
-  }
-  ctx.setLineDash([]);
   ctx.restore();
 }
 

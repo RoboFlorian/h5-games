@@ -85,7 +85,7 @@ function drawStationSelection(editor, renderer) {
     }
   }
 
-  // craftL*/craftR*：用原料罐预览，缩放手柄才会跟着变大变小
+  // craftL*：用原料罐预览，缩放手柄才会跟着变大变小
   if (editor.selected.kind === 'craft') {
     const item = editor.game.craftBoard.getCraftIngredientPreviewScreen?.(p);
     if (item && item.img) {

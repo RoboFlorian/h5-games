@@ -14,14 +14,23 @@ export const CUSTOMERS_DEFAULT = {
   ],
 };
 
-/** 旧 craft0/craft1 → 左右各两槽 + 成品位（唯一迁移入口） */
+/** 旧 craft0/craft1 → 单组两槽 + 成品位（唯一迁移入口） */
 export function normalizeCraftSlots(list) {
   const arr = (list || []).map(p => ({ ...p }));
   if (arr.some(s => s.id === 'craftL0')) {
-    if (!arr.some(s => s.id === 'craftResult')) {
-      arr.push({ id: 'craftResult', x: 195, y: 455, itemScale: 0.28 });
-    }
-    return arr;
+    const l0 = arr.find(s => s.id === 'craftL0');
+    const l1 = arr.find(s => s.id === 'craftL1');
+    const result = arr.find(s => s.id === 'craftResult') || {
+      id: 'craftResult', x: 195, y: 455, itemScale: 0.28,
+    };
+    const y = l0?.y ?? l1?.y ?? 455;
+    const scale = l0?.itemScale ?? l1?.itemScale ?? 0.22;
+    const cx = l0 && l1 ? (l0.x + l1.x) / 2 : 195;
+    return [
+      l0 || { id: 'craftL0', x: cx - 50, y, itemScale: scale },
+      l1 || { id: 'craftL1', x: cx + 50, y, itemScale: scale },
+      { ...result, id: 'craftResult' },
+    ];
   }
   const c0 = arr.find(s => s.id === 'craft0');
   const c1 = arr.find(s => s.id === 'craft1');
@@ -31,14 +40,9 @@ export function normalizeCraftSlots(list) {
   const lx = c0?.x ?? 95;
   const ly = c0?.y ?? 455;
   const ls = c0?.itemScale ?? 0.22;
-  const rx = c1?.x ?? 295;
-  const ry = c1?.y ?? 455;
-  const rs = c1?.itemScale ?? 0.22;
   return [
     { id: 'craftL0', x: lx - 50, y: ly, itemScale: ls },
     { id: 'craftL1', x: lx + 50, y: ly, itemScale: ls },
-    { id: 'craftR0', x: rx - 50, y: ry, itemScale: rs },
-    { id: 'craftR1', x: rx + 50, y: ry, itemScale: rs },
     { ...result, id: 'craftResult' },
   ];
 }
@@ -87,10 +91,8 @@ export const DEFAULTS_A = {
     deliverSprite: 'sp_tea.png',
     craftResultSprite: 'sp_tea.png',
     craft: [
-      { id: 'craftL0', x: 60, y: 455, itemScale: 0.22 },
-      { id: 'craftL1', x: 160, y: 455, itemScale: 0.22 },
-      { id: 'craftR0', x: 230, y: 455, itemScale: 0.22 },
-      { id: 'craftR1', x: 330, y: 455, itemScale: 0.22 },
+      { id: 'craftL0', x: 145, y: 455, itemScale: 0.22 },
+      { id: 'craftL1', x: 245, y: 455, itemScale: 0.22 },
       { id: 'craftResult', x: 195, y: 455, itemScale: 0.28 },
     ],
     deliver: [

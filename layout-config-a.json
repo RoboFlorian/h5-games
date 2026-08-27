@@ -116,10 +116,8 @@
     "deliverSprite": "sp_tea.png",
     "craftResultSprite": "sp_tea.png",
     "craft": [
-      { "id": "craftL0", "x": 45, "y": 455, "itemScale": 0.22 },
-      { "id": "craftL1", "x": 145, "y": 455, "itemScale": 0.22 },
-      { "id": "craftR0", "x": 245, "y": 455, "itemScale": 0.22 },
-      { "id": "craftR1", "x": 345, "y": 455, "itemScale": 0.22 },
+      { "id": "craftL0", "x": 145, "y": 455, "itemScale": 0.22 },
+      { "id": "craftL1", "x": 245, "y": 455, "itemScale": 0.22 },
       { "id": "craftResult", "x": 195, "y": 455, "itemScale": 0.28 }
     ],
     "deliver": [

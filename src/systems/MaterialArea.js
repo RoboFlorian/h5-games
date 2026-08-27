@@ -1,4 +1,4 @@
-// 模式 A 原料区：9 种固定原料 + 3 空位；每种 3 次使用，用尽变灰，长按 3 秒恢复
+// 模式 A 原料区：点击放入制作区；用尽后点击启动 3 秒补货
 import { loadLayoutConfig } from '../config/LayoutConfig.js';
 import { MATERIALS } from '../config/GameConfig.js';
 import { drawSpriteWithEdgeHighlight, drawSpriteWithShadow, drawSpriteLite, prebakeDarkSilhouette, spriteAt, markerHit, EMPTY_HIT_MATERIAL as EMPTY_HIT } from '../resources/sprite.js';
@@ -256,7 +256,7 @@ export class MaterialArea {
     return true;
   }
 
-  /** 长按恢复：次数回满 */
+  /** 补货倒计时结束后补满次数 */
   restoreUses(positionId) {
     const slot = this.getSlot(positionId);
     if (!slot || !slot.materialId) return false;
@@ -264,9 +264,20 @@ export class MaterialArea {
     return true;
   }
 
+  /** 是否有用尽且未在补货中的原料（用于提示动画重绘） */
+  hasDepletedAwaitingRefill(refills = null) {
+    const busy = refills || new Map();
+    return this.getOccupiedByY().some(
+      item => item.uses <= 0 && !busy.has(item.positionId)
+    );
+  }
+
   draw(renderer, options = {}) {
     if (options.hideGameplay) return;
     const ctx = renderer.ctx;
+    const now = options.now ?? performance.now();
+    const refillMs = options.refillMs ?? 3000;
+    const refills = options.refills || new Map();
     const items = this.getOccupiedByY(true);
 
     // 先画全部罐子
@@ -275,11 +286,18 @@ export class MaterialArea {
       if (!screen || !screen.img) continue;
 
       const depleted = item.uses <= 0;
-      ctx.save();
-      if (depleted) {
-        ctx.globalAlpha = 0.45;
-      }
+      const rf = refills.get(item.positionId);
+      const refillT = rf
+        ? Math.min(1, Math.max(0, (now - rf.startAt) / refillMs))
+        : null;
 
+      ctx.save();
+      drawMaterialSprite(ctx, screen, {
+        depleted,
+        refillT,
+        uses: item.uses,
+        maxUses: item.maxUses || MATERIAL_MAX_USES,
+      });
       if (this.selectedPositionId === item.positionId && !depleted) {
         drawSpriteWithEdgeHighlight(
           ctx,
@@ -290,48 +308,105 @@ export class MaterialArea {
           screen.h,
           { color: '#ffd54a', thickness: 3 }
         );
-      } else if (depleted) {
-        drawSpriteLite(ctx, screen.img, screen.x, screen.y, screen.w, screen.h, { contact: false });
-      } else {
-        drawSpriteWithShadow(ctx, screen.img, screen.x, screen.y, screen.w, screen.h);
       }
       ctx.restore();
-    }
 
-    // 再统一画次数条（竖条在罐子右侧，后画不被罐子挡住）
-    for (const item of items) {
-      const screen = this.getOccupiedScreen(item);
-      if (!screen) continue;
-      drawUsesBar(ctx, screen, item.uses, item.maxUses || MATERIAL_MAX_USES);
+      if (depleted && refillT == null) {
+        drawReplenishHint(ctx, screen, now);
+      }
     }
   }
 }
 
-/** 原料右侧竖向 3 格进度条（从上往下表示剩余次数，不挡标签） */
-function drawUsesBar(ctx, screen, uses, maxUses) {
+/** 用尽 / 已消耗部分与补货底层共用的半透明 */
+const MATERIAL_FADE_ALPHA = 0.32;
+
+function drawFadedMaterial(ctx, img, x, y, w, h) {
+  ctx.save();
+  ctx.globalAlpha = MATERIAL_FADE_ALPHA;
+  drawSpriteLite(ctx, img, x, y, w, h, { contact: false });
+  ctx.restore();
+}
+
+function drawBrightMaterialClipped(ctx, img, x, y, w, h, clipY, clipH) {
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(x - 1, clipY, w + 2, clipH + 1);
+  ctx.clip();
+  drawSpriteWithShadow(ctx, img, x, y, w, h);
+  ctx.restore();
+}
+
+/** 用尽 / 补货：用掉部分半透明；剩余部分全亮；补货时从下往上恢复 */
+function drawMaterialSprite(ctx, screen, { depleted, refillT, uses = 3, maxUses = 3 }) {
+  const { img, x, y, w, h } = screen;
   const n = Math.max(1, maxUses | 0);
+
+  if (depleted) {
+    drawFadedMaterial(ctx, img, x, y, w, h);
+    if (refillT != null && refillT > 0) {
+      const revealH = h * refillT;
+      drawBrightMaterialClipped(ctx, img, x, y, w, h, y + h - revealH, revealH);
+    }
+    return;
+  }
+
   const remain = Math.max(0, Math.min(n, uses | 0));
-  const barH = Math.max(22, screen.h * 0.42);
-  const segGap = 2;
-  const segH = (barH - segGap * (n - 1)) / n;
-  const segW = 7;
-  const x0 = screen.x + screen.w - segW - 3;
-  const y0 = screen.y + (screen.h - barH) / 2;
+  const consumed = n - remain;
+
+  if (consumed <= 0) {
+    drawSpriteWithShadow(ctx, img, x, y, w, h);
+    return;
+  }
+
+  drawFadedMaterial(ctx, img, x, y, w, h);
+  const visibleH = h * (remain / n);
+  const clipY = y + h * (consumed / n);
+  drawBrightMaterialClipped(ctx, img, x, y, w, h, clipY, visibleH);
+}
+
+/** 用尽待补：红字黑边 + 下箭头，上下浮动 */
+function drawReplenishHint(ctx, screen, now) {
+  const cx = screen.x + screen.w / 2;
+  const bob = Math.sin(now / 380) * 5;
+  const textY = screen.y - 10 + bob;
+  const label = '请补充原料';
 
   ctx.save();
-  ctx.fillStyle = 'rgba(0,0,0,0.5)';
-  ctx.fillRect(x0 - 2, y0 - 2, segW + 4, barH + 4);
-  for (let i = 0; i < n; i++) {
-    const y = y0 + i * (segH + segGap);
-    ctx.fillStyle = 'rgba(40,40,40,0.9)';
-    ctx.fillRect(x0, y, segW, segH);
-    if (i < remain) {
-      ctx.fillStyle = '#7dcea0';
-      ctx.fillRect(x0, y, segW, segH);
-    }
-    ctx.strokeStyle = 'rgba(255,255,255,0.55)';
-    ctx.lineWidth = 1;
-    ctx.strokeRect(x0, y, segW, segH);
-  }
+  ctx.font = 'bold 11px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'bottom';
+  drawTextOutline(ctx, label, cx, textY, '#e53935', '#000', 1.2);
+
+  const arrowTip = textY + 16 + bob * 0.15;
+  drawDownArrow(ctx, cx, arrowTip, 5);
   ctx.restore();
+}
+
+/** 四向叠字描边：比 strokeText 更均匀，不会像阴影 */
+function drawTextOutline(ctx, text, x, y, fill, stroke, width = 1.2) {
+  ctx.fillStyle = stroke;
+  for (const [dx, dy] of [[-width, 0], [width, 0], [0, -width], [0, width]]) {
+    ctx.fillText(text, x + dx, y + dy);
+  }
+  ctx.fillStyle = fill;
+  ctx.fillText(text, x, y);
+}
+
+function drawDownArrow(ctx, cx, tipY, halfW) {
+  const topY = tipY - halfW * 1.4;
+  ctx.fillStyle = '#000';
+  ctx.beginPath();
+  ctx.moveTo(cx, tipY + 1);
+  ctx.lineTo(cx - halfW - 1, topY);
+  ctx.lineTo(cx + halfW + 1, topY);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = '#e53935';
+  ctx.beginPath();
+  ctx.moveTo(cx, tipY);
+  ctx.lineTo(cx - halfW, topY + 1);
+  ctx.lineTo(cx + halfW, topY + 1);
+  ctx.closePath();
+  ctx.fill();
 }

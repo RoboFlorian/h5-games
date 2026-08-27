@@ -38,26 +38,45 @@ const WALK_BOB_AMP = 2.5;
 /** 颠簸频率（Hz） */
 const WALK_BOB_HZ = 1.6;
 
-/** 订单气泡尺寸（设计像素）
- * 双杯改为上下叠放，宽度与单杯相同，避免相邻顾客气泡横向遮挡
- */
-const ORDER_BUBBLE_W = 112;
+/** 订单气泡：固定尺寸（三位顾客间距 120px，宽 108 相邻留 12px 间隙） */
+const ORDER_BUBBLE_W = 108;
 const ORDER_BUBBLE_H = 92;
-const ORDER_BUBBLE_H_DUAL = 148;
 const ORDER_BUBBLE_GAP = 8;
 const ORDER_BUBBLE_TAIL = 10;
-const ORDER_DRINK_MAX_W = 84;
-const ORDER_DRINK_MAX_H = 72;
-/** 双杯上下叠：略缩小单杯贴图 */
-const ORDER_DRINK_MAX_W_DUAL = 70;
-const ORDER_DRINK_MAX_H_DUAL = 56;
+const ORDER_BUBBLE_PAD_X = 8;
+const ORDER_BUBBLE_INNER_GAP = 4;
+const ORDER_DRINK_MAX_W = 76;
+const ORDER_DRINK_MAX_H = 68;
 
-/** @param {number} itemCount */
-function getOrderBubbleSize(itemCount = 1) {
-  if (itemCount > 1) {
-    return { w: ORDER_BUBBLE_W, h: ORDER_BUBBLE_H_DUAL };
-  }
+/** @param {number} [_itemCount] */
+function getOrderBubbleSize(_itemCount = 1) {
   return { w: ORDER_BUBBLE_W, h: ORDER_BUBBLE_H };
+}
+
+/** 在固定气泡内计算饮品贴图尺寸与中心点 */
+function getOrderDrinkLayout(itemCount, cx, by, bh) {
+  const cy = by + bh / 2;
+  if (itemCount <= 1) {
+    return {
+      maxW: ORDER_DRINK_MAX_W,
+      maxH: ORDER_DRINK_MAX_H,
+      centers: [{ x: cx, y: cy }],
+      checkScale: 0.85,
+    };
+  }
+  const innerW = ORDER_BUBBLE_W - ORDER_BUBBLE_PAD_X * 2;
+  const maxW = (innerW - ORDER_BUBBLE_INNER_GAP) / 2;
+  const maxH = 54;
+  const halfSpan = maxW / 2 + ORDER_BUBBLE_INNER_GAP / 2;
+  return {
+    maxW,
+    maxH,
+    centers: [
+      { x: cx - halfSpan, y: cy },
+      { x: cx + halfSpan, y: cy },
+    ],
+    checkScale: 0.62,
+  };
 }
 
 // --- spawn ---
@@ -442,12 +461,10 @@ function drawBubble(mgr, renderer, c, cx, headTop) {
     ? Math.max(0, Math.min(1, c.checkProgress == null ? 0 : c.checkProgress))
     : 0;
 
-  const dual = items.length > 1;
-  const { w: bw, h: bh } = getOrderBubbleSize(items.length);
+  const { w: bw, h: bh } = getOrderBubbleSize();
   const bx = cx - bw / 2;
   const by = headTop - bh - ORDER_BUBBLE_GAP;
-  const maxW = dual ? ORDER_DRINK_MAX_W_DUAL : ORDER_DRINK_MAX_W;
-  const maxH = dual ? ORDER_DRINK_MAX_H_DUAL : ORDER_DRINK_MAX_H;
+  const layout = getOrderDrinkLayout(items.length, cx, by, bh);
 
   ctx.save();
   ctx.fillStyle = 'rgba(255,255,255,0.96)';
@@ -475,13 +492,7 @@ function drawBubble(mgr, renderer, c, cx, headTop) {
 
   if (reveal <= 0.01) return;
 
-  // 双杯上下叠放，宽度与单杯相同，相邻气泡不会横向遮挡
-  const centers = dual
-    ? [
-        { x: cx, y: by + bh * 0.28 },
-        { x: cx, y: by + bh * 0.72 },
-      ]
-    : [{ x: cx, y: by + bh / 2 }];
+  const { maxW, maxH, centers, checkScale } = layout;
 
   for (let i = 0; i < items.length; i++) {
     const item = items[i];
@@ -493,7 +504,7 @@ function drawBubble(mgr, renderer, c, cx, headTop) {
     }
     drawDrinkInBubble(ctx, drinkImg, item.name, pos.x, pos.y, maxW, maxH, alpha);
     if (item.delivered && !success) {
-      drawMiniCheck(ctx, pos.x, pos.y, 0.85);
+      drawMiniCheck(ctx, pos.x, pos.y, checkScale);
     }
   }
 

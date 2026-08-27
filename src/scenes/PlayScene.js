@@ -1,6 +1,6 @@
 // 玩法场景（原 PlaySceneA + PlaySceneBase + drawSplitBackground）
 import { MaterialArea } from '../systems/MaterialArea.js';
-import { CraftBoard } from '../systems/CraftBoard.js';
+import { CraftBoard, CRAFT_SIDES } from '../systems/CraftBoard.js';
 import { loadLayoutConfig } from '../config/LayoutConfig.js';
 import { loadImage, getCachedImage } from '../resources/AssetCache.js';
 
@@ -91,18 +91,12 @@ class PlaySceneBase {
     drawSplitBackground(renderer, this.bgUpImage, this.bgDownImage, options);
   }
 
-  /** 子类可覆盖：返回 true 表示本帧需要重绘（如长按进度环） */
   tickGameplay() {
     return false;
   }
 }
 
-
-const LONG_PRESS_MS = 3000;
-/** 拖成品：较小阈值，稍动即视为拖动 */
-const DRAG_SLOP = 10;
-/** 长按补货：允许手指自然抖动，轻微滑动不取消 */
-const LONG_PRESS_MOVE_SLOP = 36;
+const REFILL_MS = 3000;
 
 export class PlayScene extends PlaySceneBase {
   constructor(game) {
@@ -116,17 +110,16 @@ export class PlayScene extends PlaySceneBase {
     const redraw = () => this.game.requestDraw();
     this.materialArea = new MaterialArea(game.config?.hasLevel3Drink !== false, redraw);
     this.craftBoard = new CraftBoard(redraw);
-
-    /** @type {null | { type: 'pending', side: string, startX: number, startY: number, x: number, y: number, moved: boolean, pointerId: number }} */
-    this.drag = null;
-    /** @type {Map<number, { positionId: string, startAt: number, x: number, y: number }>} */
-    this.longPresses = new Map();
-    /** @type {'L'|'R'|null} 当前自动选中的合成侧（仅高亮提示） */
-    this.selectedCraftSide = null;
+    /** @type {Map<string, { startAt: number }>} 按格子 id 记录补货倒计时 */
+    this.refills = new Map();
   }
 
   get isDragging() {
-    return !!(this.drag && this.drag.moved);
+    return false;
+  }
+
+  get hasActiveLongPress() {
+    return this.refills.size > 0;
   }
 
   reloadFromConfig(cfg) {
@@ -146,112 +139,106 @@ export class PlayScene extends PlaySceneBase {
     this.craftBoard._loadCraftResultPreview();
   }
 
-  get hasActiveLongPress() {
-    return this.longPresses.size > 0;
-  }
-
   resetPlay() {
-    this._clearLongPresses();
-    this.drag = null;
-    this.selectedCraftSide = null;
+    this.refills.clear();
     this.craftBoard.resetPlay();
     this.materialArea.resetPlay();
+  }
+
+  /** 点击空罐启动补货；满 REFILL_MS 后补满，过程中不会被打断 */
+  tickGameplay(now = performance.now()) {
+    let needsRedraw = false;
+    if (this.refills.size) {
+      let changed = false;
+      for (const [positionId, rf] of [...this.refills.entries()]) {
+        if (now - rf.startAt >= REFILL_MS) {
+          this.materialArea.restoreUses(positionId);
+          this.refills.delete(positionId);
+          changed = true;
+        }
+      }
+      needsRedraw = changed || this.refills.size > 0;
+    }
+    if (this.materialArea.hasDepletedAwaitingRefill(this.refills)) {
+      needsRedraw = true;
+    }
+    return needsRedraw;
   }
 
   takeDeliverMatching(drinkId) {
     return this.craftBoard.takeDeliverMatching(drinkId);
   }
 
-  /** 按左右占用情况自动刷新当前合成侧高亮 */
-  _syncAutoSide() {
-    this.selectedCraftSide = this.craftBoard.pickAutoFillSide();
-  }
-
-  /** 由 Game 主循环驱动长按：满 3 秒且仍按住时立刻补满；提前松手则进度清零 */
-  tickGameplay(now = performance.now()) {
-    if (!this.longPresses.size) return false;
-    let changed = false;
-    for (const [pointerId, lp] of [...this.longPresses.entries()]) {
-      if (now - lp.startAt >= LONG_PRESS_MS) {
-        this.materialArea.restoreUses(lp.positionId);
-        this.longPresses.delete(pointerId);
-        changed = true;
-      }
-    }
-    return changed || this.longPresses.size > 0;
-  }
-
+  /** 点击顾客：优先用成品区待交付饮料，否则从交付区取 */
   drawGameplay(renderer, options = {}) {
     const tool = options.editTool || null;
-    this._syncAutoSide();
+    const now = performance.now();
     this.craftBoard.draw(renderer, {
       hideGameplay: false,
       showMarkers: tool === 'craft' || tool === 'deliver',
       markerKinds: tool === 'craft' ? ['craft'] : (tool === 'deliver' ? ['deliver'] : []),
-      showCraftPads: !tool,
-      selectedCraftSide: tool ? null : this.selectedCraftSide,
     });
     this.materialArea.draw(renderer, {
       hideGameplay: tool === 'material',
+      refills: this.refills,
+      refillMs: REFILL_MS,
+      now,
     });
-    this._drawLongPressRing(renderer);
     this.craftBoard.drawOverlay(renderer);
   }
 
-  _drawLongPressRing(renderer) {
-    if (!this.longPresses.size) return;
-    const ctx = renderer.ctx;
-    const now = performance.now();
-    for (const lp of this.longPresses.values()) {
-      const slot = this.materialArea.getSlot(lp.positionId);
-      const pos = this.materialArea.getPosition(lp.positionId);
-      if (!slot || !pos) continue;
-      const t = Math.min(1, (now - lp.startAt) / LONG_PRESS_MS);
-      ctx.save();
-      ctx.strokeStyle = 'rgba(255,255,255,0.3)';
-      ctx.lineWidth = 4;
-      ctx.beginPath();
-      ctx.arc(pos.x, pos.y, 22, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.strokeStyle = '#7dcea0';
-      ctx.beginPath();
-      ctx.arc(pos.x, pos.y, 22, -Math.PI / 2, -Math.PI / 2 + t * Math.PI * 2);
-      ctx.stroke();
-      ctx.restore();
+  _startRefill(positionId) {
+    if (this.refills.has(positionId)) return;
+    this.refills.set(positionId, { startAt: performance.now() });
+  }
+
+  /** 点击顾客：优先用成品区待交付饮料，否则从交付区取 */
+  _tryClickDeliverToCustomer(pos) {
+    const customers = this.game.customers;
+
+    for (const side of CRAFT_SIDES) {
+      const pending = this.craftBoard.pendingBySide[side];
+      const drinkId = pending?.drink?.id || pending?.drink?.drinkId;
+      if (!drinkId) continue;
+      const c = customers.pickWaitingCustomerAt(pos.x, pos.y, drinkId);
+      if (c) {
+        this.craftBoard.clearPending(side);
+        customers.tryFulfillCustomer(c, drinkId);
+        return true;
+      }
     }
+
+    const c = customers.pickWaitingCustomerAt(pos.x, pos.y);
+    if (!c) return false;
+
+    const items = c.order?.items || (c.order?.id ? [{ id: c.order.id, delivered: false }] : []);
+    for (const item of items) {
+      if (!item || item.delivered || !item.id) continue;
+      const taken = this.craftBoard.takeDeliverMatching(item.id);
+      if (taken) {
+        customers.tryFulfillCustomer(c, item.id);
+        return true;
+      }
+    }
+    return false;
   }
 
-  _clearLongPresses() {
-    this.longPresses.clear();
-  }
+  onPointerDown(pos, redraw, _pointerId = 0) {
+    // 点击顾客 → 交付
+    if (this._tryClickDeliverToCustomer(pos)) {
+      if (redraw) redraw();
+      return { handled: true, delivered: true };
+    }
 
-  _endLongPress(pointerId) {
-    const lp = this.longPresses.get(pointerId);
-    if (!lp) return null;
-    this.longPresses.delete(pointerId);
-    return lp;
-  }
-
-  onPointerDown(pos, redraw, pointerId = 0) {
-    this._syncAutoSide();
-
-    // 优先拖成品（合成完成后）
+    // 点击成品 → 放入交付区（从左到右第一个空位）
     const hitPending = this.craftBoard.pickPendingResult(pos.x, pos.y);
-    if (hitPending && !this.drag) {
-      this.drag = {
-        type: 'pending',
-        side: hitPending.side,
-        startX: pos.x,
-        startY: pos.y,
-        x: pos.x,
-        y: pos.y,
-        moved: false,
-        pointerId,
-      };
-      return { handled: true, delivered: false };
+    if (hitPending) {
+      const placed = this.craftBoard.trySendPendingToDeliver(redraw, null, hitPending.side);
+      if (redraw) redraw();
+      return { handled: true, delivered: !!(placed && placed.target === 'deliver') };
     }
 
-    // 点击制作区已放入的原料：合成前可撤回并归还次数
+    // 点击制作区原料 → 撤回
     const hitCraftMat = this.craftBoard.pickOccupiedCraftSlot(pos.x, pos.y);
     if (hitCraftMat) {
       const r = this.craftBoard.withdrawCraftMaterial(hitCraftMat.index, redraw);
@@ -262,12 +249,11 @@ export class PlayScene extends PlaySceneBase {
           this.materialArea.restoreUseByMaterialId(r.materialId);
         }
       }
-      this._syncAutoSide();
       if (redraw) redraw();
       return { handled: true, delivered: false };
     }
 
-    // 点原料：自动填入空闲合成侧（优先左；左忙则右；半成品侧优先凑齐）
+    // 点击原料罐
     const hitMat = this.materialArea.pickMaterial(pos.x, pos.y);
     if (hitMat) {
       if (hitMat.uses > 0) {
@@ -280,20 +266,10 @@ export class PlayScene extends PlaySceneBase {
           if (r.ok && r.consumed) {
             this.materialArea.consumeUse(hitMat.positionId);
           }
-          this._syncAutoSide();
         }
-        if (redraw) redraw();
-        return { handled: true, delivered: false };
-      }
-
-      // 用尽：长按 3 秒恢复（支持多指同时按多个原料）
-      if (!this.longPresses.has(pointerId)) {
-        this.longPresses.set(pointerId, {
-          positionId: hitMat.positionId,
-          startAt: performance.now(),
-          x: pos.x,
-          y: pos.y,
-        });
+      } else {
+        // 用尽：点击启动补货（3 秒），进行中不会因其他操作中断
+        this._startRefill(hitMat.positionId);
       }
       if (redraw) redraw();
       return { handled: true, delivered: false };
@@ -305,98 +281,11 @@ export class PlayScene extends PlaySceneBase {
     return { handled: true, delivered: false };
   }
 
-  onPointerMove(pos, redraw, pointerId = 0) {
-    const lp = this.longPresses.get(pointerId);
-    if (lp) {
-      const dx = pos.x - lp.x;
-      const dy = pos.y - lp.y;
-      if (dx * dx + dy * dy > LONG_PRESS_MOVE_SLOP * LONG_PRESS_MOVE_SLOP) {
-        this.longPresses.delete(pointerId);
-        if (redraw) redraw();
-      }
-    }
-
-    if (this.drag?.type === 'pending' && this.drag.pointerId === pointerId) {
-      const dx = pos.x - this.drag.startX;
-      const dy = pos.y - this.drag.startY;
-      if (!this.drag.moved && dx * dx + dy * dy > DRAG_SLOP * DRAG_SLOP) {
-        this.drag.moved = true;
-      }
-      if (this.drag.moved) {
-        this.drag.x = pos.x;
-        this.drag.y = pos.y;
-        const p = this.craftBoard.pendingBySide[this.drag.side];
-        if (p) {
-          p.x = pos.x;
-          p.y = pos.y;
-        }
-        if (redraw) redraw();
-        return true;
-      }
-    }
+  onPointerMove() {
     return false;
   }
 
-  onPointerUp(pos, redraw, pointerId = 0) {
-    const endedLongPress = this._endLongPress(pointerId);
-    if (endedLongPress) {
-      const elapsed = performance.now() - endedLongPress.startAt;
-      if (elapsed >= LONG_PRESS_MS) {
-        this.materialArea.restoreUses(endedLongPress.positionId);
-      }
-      if (!this.drag || this.drag.pointerId !== pointerId) {
-        if (redraw) redraw();
-        return { handled: true, delivered: false };
-      }
-    }
-
-    if (!this.drag || this.drag.pointerId !== pointerId) {
-      if (redraw) redraw();
-      return { handled: true, delivered: false };
-    }
-
-    const drag = this.drag;
-    this.drag = null;
-
-    if (!drag.moved) {
-      if (drag.type === 'pending') {
-        this.craftBoard.resetPendingHome(drag.side);
-      }
-      if (redraw) redraw();
-      return { handled: true, delivered: false };
-    }
-
-    if (drag.type === 'pending') {
-      if (drag.moved) {
-        const pending = this.craftBoard.pendingBySide[drag.side];
-        const drinkId = pending?.drink?.id || pending?.drink?.drinkId;
-
-        if (drinkId) {
-          const customer = this.game.customers.pickWaitingCustomerAt(pos.x, pos.y, drinkId);
-          if (customer) {
-            this.craftBoard.clearPending(drag.side);
-            this.game.customers.tryFulfillCustomer(customer, drinkId);
-            if (redraw) redraw();
-            return { handled: true, delivered: true };
-          }
-        }
-
-        const slot = this.craftBoard.pickDeliverSlotForDrop(pos.x, pos.y);
-        if (slot) {
-          const placed = this.craftBoard.trySendPendingToDeliver(redraw, slot.index, drag.side);
-          if (redraw) redraw();
-          return { handled: true, delivered: !!(placed && placed.target === 'deliver') };
-        }
-
-        if (this.craftBoard.isInDeliverZone(pos.x, pos.y)) {
-          this.craftBoard.showToast('交付区已满', redraw);
-        }
-      }
-      this.craftBoard.resetPendingHome(drag.side);
-      if (redraw) redraw();
-      return { handled: true, delivered: false };
-    }
-
+  onPointerUp() {
     return { handled: true, delivered: false };
   }
 }

@@ -393,7 +393,6 @@ export class Game {
     if (this.craftA?.combineVfx?.active) return true;
     if (this.playScene.craftBoard?.hasActiveToast?.()) return true;
     if (this.playScene.tickGameplay?.(now)) return true;
-    if (this.playSceneA.drag || this.playSceneA.hasActiveLongPress) return true;
     for (const c of this.customers.customers) {
       if (c.phase === 'enter' || c.phase === 'leave' || c.phase === 'speak' || c.phase === 'success') return true;
     }
