@@ -1,76 +1,81 @@
 // 玩法配置：原料 / 成品实体与合成配方表
 
+/**
+ * 货架原料（与 CupBrew / 货架贴图 id 一致）
+ * sprite 相对 assets/item/
+ */
 export const MATERIALS = [
-  { id: 'water',        name: '水',     sprite: 'pl_water.png' },
-  { id: 'tea_leaves',   name: '茶叶',   sprite: 'pl_tea.png' },
-  { id: 'coffee_bean',  name: '咖啡豆', sprite: 'pl_coffee.png' },
-  { id: 'cocoa_powder', name: '可可粉', sprite: 'pl_cocoa.png' },
-  { id: 'milk',         name: '牛奶',   sprite: 'pl_milk.png' },
-  { id: 'strawberry',   name: '草莓',   sprite: 'pl_strawberry.png' },
-  { id: 'mango',        name: '芒果',   sprite: 'pl_mango.png' },
-  { id: 'lemon',        name: '柠檬',   sprite: 'pl_lemon.png' },
-  { id: 'peach',        name: '蜜桃',   sprite: 'pl_peach.png' },
-];
-
-// 原料区 布局点 id 参考（实际以 layout 的 12 格为准，开局随机填满）
-export const MATERIAL_SLOT_IDS = [
-  'mp0', 'mp1', 'mp2', 'mp3',
-  'mp4', 'mp5', 'mp6', 'mp7',
-  'mp8', 'mp9', 'mp10', 'mp11',
+  { id: 'water', name: '水', sprite: 'water.png' },
+  { id: 'tea', name: '茶叶', sprite: 'tea.png' },
+  { id: 'coffee', name: '咖啡粉', sprite: 'coffee.png' },
+  { id: 'milk', name: '牛奶', sprite: 'milk.png' },
+  { id: 'lemon', name: '柠檬', sprite: 'lemon.png' },
+  { id: 'baboo', name: '珍珠', sprite: 'baboo.png' },
+  { id: 'scream', name: '奶油', sprite: 'scream.png' },
+  { id: 'starsugar', name: '星星糖', sprite: 'starsugar.png' },
+  { id: 'sugar', name: '白糖', sprite: 'sugar.png' },
 ];
 
 /**
  * 饮品实体
  * tier: 'product' = 成品（进交付区出餐）
  * enabled: false = 暂时不进游戏（不合成、不图鉴、不刷顾客订单）
+ * sprite 为托盘杯成品贴图（assets/item/）
  */
 export const DRINKS = [
-  { id: 'tea',              name: '茶',       sprite: 'sp_tea.png',      tier: 'product' },
-  { id: 'coffee',           name: '咖啡',     sprite: 'sp_coffee.png',   tier: 'product' },
-  { id: 'cocoa',            name: '可可',     sprite: 'sp_cocoa.png',    tier: 'product' },
-  { id: 'strawberry_milk',  name: '草莓奶',   sprite: 'sp_smilk.png',    tier: 'product' },
-  { id: 'mango_milk',       name: '芒果奶',   sprite: 'sp_mmilk.png',    tier: 'product' },
-  { id: 'lemon_water',      name: '柠檬水',   sprite: 'sp_lemonwater.png', tier: 'product' },
-  { id: 'peach_water',      name: '蜜桃水',   sprite: 'sp_peachwater.png', tier: 'product' },
-  // 暂时不刷：不合成、不图鉴、不点单；恢复时去掉 enabled:false 即可
-  { id: 'milk_tea',         name: '奶茶',     sprite: 'sp_milktea.png',  tier: 'product', enabled: false },
-  { id: 'latte',            name: '拿铁',     sprite: 'sp_latté.png',    tier: 'product', enabled: false },
-  // 以下成品图暂缺：补上 sprite 后即可开放合成与图鉴展示
-  { id: 'mocha',            name: '摩卡',     sprite: null, tier: 'product' },
-  { id: 'strawberry_tea',   name: '草莓茶',   sprite: null, tier: 'product' },
-  { id: 'mango_milk_tea',   name: '芒果奶茶', sprite: null, tier: 'product' },
-  { id: 'lemon_tea',        name: '柠檬茶',   sprite: null, tier: 'product' },
-  { id: 'peach_milk_tea',   name: '蜜桃奶茶', sprite: null, tier: 'product' },
+  { id: 'plain_water', name: '白水', sprite: 'wb.png', tier: 'product' },
+  { id: 'brewed_tea', name: '茶', sprite: 'tb.png', tier: 'product' },
+  { id: 'cafe', name: '咖啡', sprite: 'cb.png', tier: 'product' },
+  { id: 'lemon_water', name: '柠檬水', sprite: 'lwb.png', tier: 'product' },
+  { id: 'lemon_tea', name: '柠檬茶', sprite: 'lwb1.png', tier: 'product' },
+  { id: 'milk_cup', name: '牛奶', sprite: 'mb.png', tier: 'product' },
+  { id: 'sweet_milk', name: '甜牛奶', sprite: 'mb.png', tier: 'product' },
+  // 阶段外观：牛奶+珍珠 → mb-1；白糖不改贴图（甜牛奶仍用 mb，珍珠甜奶仍用 mb-1）
+  { id: 'pearl_milk', name: '珍珠奶', sprite: 'mb-1.png', tier: 'product', enabled: false },
+  { id: 'pearl_sweet_milk', name: '珍珠甜奶', sprite: 'mb-1.png', tier: 'product' },
+  { id: 'milk_tea', name: '奶茶', sprite: 'mt.png', tier: 'product' },
+  { id: 'pearl_milk_tea', name: '珍珠奶茶', sprite: 'mtb.png', tier: 'product' },
+  { id: 'latte', name: '拿铁', sprite: 'lb.png', tier: 'product' },
+  { id: 'latte_star', name: '拿铁星', sprite: 'lb1.png', tier: 'product' },
 ];
 
 /**
- * 合成配方：ingredients / result 全部是实体 id，不是资源文件名
- * 成品进入交付区出餐
+ * 合成配方：ingredients / result 全部是实体 id
  *
- * 说明：若 result 的 sprite 为 null，或 enabled === false，
- * 则游戏内不合成、不图鉴、不刷单。
+ * 外观是「阶段变化」：杯里每多一种料，立刻重新匹配；
+ * 只要当前原料集合「包含」某配方的全部原料，就切到该成品贴图；
+ * 若同时满足多个配方，取原料种类最多的那个（更完整的阶段）。
+ * 若杯内原料不是任何配方的子集 → 废品 fail（failb.png）。
+ *
+ * 原料 id tea = 茶叶（货架料）；成品「茶」是 brewed_tea（tb.png）
+ * 例：水 → 白水；再加茶叶 → 茶；再加柠檬 → 柠檬茶
+ * 例：水 → 白水；再加咖啡粉 → 咖啡；再加奶油 → 拿铁；再加星星糖 → 拿铁星
+ * 例：牛奶 → mb；再加白糖 → 甜牛奶（外观仍 mb）；再加珍珠 → 珍珠甜奶（mb-1）
+ * 例：牛奶 → mb；再加珍珠 → 珍珠奶阶段（mb-1，白糖不改外观）；再加白糖 → 珍珠甜奶
+ * 例：牛奶 → mb；再加茶叶 → 奶茶；再加珍珠 → 珍珠奶茶
  */
 export const RECIPES = [
-  { name: '茶',       ingredients: ['water', 'tea_leaves'],        result: 'tea' },
-  { name: '咖啡',     ingredients: ['water', 'coffee_bean'],       result: 'coffee' },
-  { name: '可可',     ingredients: ['milk', 'cocoa_powder'],       result: 'cocoa' },
-  { name: '草莓奶',   ingredients: ['strawberry', 'milk'],         result: 'strawberry_milk' },
-  { name: '芒果奶',   ingredients: ['mango', 'milk'],              result: 'mango_milk' },
-  { name: '柠檬水',   ingredients: ['lemon', 'water'],             result: 'lemon_water' },
-  { name: '蜜桃水',   ingredients: ['peach', 'water'],             result: 'peach_water' },
-  { name: '奶茶',     ingredients: ['milk', 'tea'],                result: 'milk_tea' },
-  { name: '拿铁',     ingredients: ['milk', 'coffee'],             result: 'latte' },
-  // 暂无成品资源，开放前保持 result.sprite = null
-  { name: '摩卡',     ingredients: ['coffee', 'cocoa_powder'],     result: 'mocha' },
-  { name: '草莓茶',   ingredients: ['tea_leaves', 'strawberry'],   result: 'strawberry_tea' },
-  { name: '芒果奶茶', ingredients: ['milk_tea', 'mango'],          result: 'mango_milk_tea' },
-  { name: '柠檬茶',   ingredients: ['lemon', 'tea'],               result: 'lemon_tea' },
-  { name: '蜜桃奶茶', ingredients: ['peach', 'milk_tea'],          result: 'peach_milk_tea' },
+  { name: '白水', ingredients: ['water'], result: 'plain_water' },
+  { name: '茶', ingredients: ['water', 'tea'], result: 'brewed_tea' },
+  { name: '咖啡', ingredients: ['water', 'coffee'], result: 'cafe' },
+  { name: '柠檬水', ingredients: ['water', 'lemon'], result: 'lemon_water' },
+  { name: '柠檬茶', ingredients: ['water', 'lemon', 'tea'], result: 'lemon_tea' },
+  { name: '牛奶', ingredients: ['milk'], result: 'milk_cup' },
+  { name: '甜牛奶', ingredients: ['milk', 'sugar'], result: 'sweet_milk' },
+  { name: '珍珠奶', ingredients: ['milk', 'baboo'], result: 'pearl_milk' },
+  { name: '珍珠甜奶', ingredients: ['milk', 'baboo', 'sugar'], result: 'pearl_sweet_milk' },
+  { name: '奶茶', ingredients: ['milk', 'tea'], result: 'milk_tea' },
+  { name: '珍珠奶茶', ingredients: ['milk', 'tea', 'baboo'], result: 'pearl_milk_tea' },
+  { name: '拿铁', ingredients: ['water', 'coffee', 'scream'], result: 'latte' },
+  { name: '拿铁星', ingredients: ['water', 'coffee', 'scream', 'starsugar'], result: 'latte_star' },
 ];
 
-function recipeKey(a, b) {
-  return [a, b].slice().sort().join('|');
-}
+/** 空杯贴图 */
+export const EMPTY_CUP_SPRITE = 'bottle.png';
+/** 配错废品杯贴图 */
+export const FAIL_CUP_SPRITE = 'failb.png';
+/** 托盘杯废品外观 id（不是可交付饮品） */
+export const FAIL_CUP_VISUAL = 'fail';
 
 const ITEM_MAP = new Map([
   ...MATERIALS.map(m => [m.id, { ...m, kind: 'material' }]),
@@ -94,20 +99,135 @@ export function isDrinkEnabled(id) {
   return item.enabled !== false && !!item.sprite;
 }
 
-/** 仅收录「当前开放」的配方，关闭的饮品不会参与合成查找 */
-const RECIPE_MAP = new Map(
-  RECIPES
-    .filter(r => isDrinkEnabled(r.result))
-    .map(r => [recipeKey(r.ingredients[0], r.ingredients[1]), r])
-);
+/** 查找成品的合成配方 */
+export function getRecipeForResult(resultId) {
+  if (!resultId) return null;
+  return RECIPES.find(r => r.result === resultId && isDrinkEnabled(r.result)) || null;
+}
 
-/** 查找两种实体对应的配方；无则返回 null（含暂时关闭的饮品） */
-export function findRecipe(idA, idB) {
-  if (!idA || !idB) return null;
-  return RECIPE_MAP.get(recipeKey(idA, idB)) || null;
+/** 配方原料名，如「水+茶叶」 */
+export function formatRecipeIngredientNames(recipe) {
+  if (!recipe?.ingredients?.length) return '';
+  return recipe.ingredients.map(id => getItem(id)?.name || id).join('+');
+}
+
+/** 水 / 牛奶：制作饮品时必须先选其一作为基底，二者不能混加 */
+export const BASE_INGREDIENTS = new Set(['water', 'milk']);
+
+/**
+ * 订单气泡下方要显示的原料 id 列表（不含基底）
+ * @param {string} drinkId
+ * @returns {string[]}
+ */
+export function getBubbleAddonIngredients(drinkId) {
+  const recipe = getRecipeForResult(drinkId);
+  if (!recipe?.ingredients?.length) return [];
+  return recipe.ingredients.filter(id => !BASE_INGREDIENTS.has(id));
 }
 
 /** 当前可合成 / 图鉴展示 / 顾客点单的配方 */
 export function getCraftableRecipes() {
   return RECIPES.filter(r => isDrinkEnabled(r.result));
+}
+
+/**
+ * 杯态路径 / 阶段外观用的配方（含 enabled:false 的中间阶段，如珍珠奶）
+ * 只要成品有贴图即可参与匹配
+ */
+export function getPathRecipes() {
+  return RECIPES.filter((r) => {
+    const item = getItem(r.result);
+    return !!(item && item.kind === 'drink' && item.sprite);
+  });
+}
+
+/** 配方使用的基底：water / milk / null */
+export function getRecipeBase(recipe) {
+  const ings = recipe?.ingredients || [];
+  if (ings.includes('water')) return 'water';
+  if (ings.includes('milk')) return 'milk';
+  return null;
+}
+
+/** 杯内已点亮的原料 id 列表 */
+export function getCupIngredientIds(st) {
+  if (!st) return [];
+  return Object.keys(st).filter(id => !!st[id]);
+}
+
+/**
+ * 杯内原料是否仍在某条配方路线上（集合是该配方的子集）
+ * @param {Record<string, boolean>} st
+ */
+export function isCupStateOnRecipePath(st) {
+  const keys = getCupIngredientIds(st);
+  if (!keys.length) return true;
+  if (st.water && st.milk) return false;
+  return getPathRecipes().some((r) => {
+    const ings = r.ingredients || [];
+    return keys.every(id => ings.includes(id));
+  });
+}
+
+/**
+ * 根据杯内已加原料，匹配当前阶段成品 id；匹配不到返回 null（空杯）
+ * 规则：必须先有水或牛奶基底（且不能混）；配方基底须一致；原料种数最多优先
+ * 注意：配错废品请用 isCupStateOnRecipePath / resolveTrayCupVisualId，本函数只匹配合法成品
+ * @param {Record<string, boolean>} st
+ * @returns {string|null}
+ */
+export function resolveDrinkFromCupState(st) {
+  if (!st) return null;
+  if (!isCupStateOnRecipePath(st)) return null;
+  const cupBase = st.water ? 'water' : (st.milk ? 'milk' : null);
+  if (!cupBase) return null;
+
+  const list = getPathRecipes()
+    .slice()
+    .sort((a, b) => (b.ingredients?.length || 0) - (a.ingredients?.length || 0));
+  for (const r of list) {
+    const ings = r.ingredients || [];
+    if (!ings.length) continue;
+    const recipeBase = getRecipeBase(r);
+    if (recipeBase && recipeBase !== cupBase) continue;
+    if (ings.every(id => !!st[id])) return r.result;
+  }
+  return null;
+}
+
+/**
+ * 托盘杯外观 id：empty / fail / 成品 id
+ * @param {Record<string, boolean>} st
+ * @returns {string}
+ */
+export function resolveTrayCupVisualId(st) {
+  const keys = getCupIngredientIds(st);
+  if (!keys.length) return 'empty';
+  if (!isCupStateOnRecipePath(st)) return FAIL_CUP_VISUAL;
+  return resolveDrinkFromCupState(st) || 'empty';
+}
+
+/** 托盘杯外观：empty / fail / 成品 id → assets/item 文件名 */
+export function getTrayCupSpriteFilename(visualId) {
+  if (!visualId || visualId === 'empty') return EMPTY_CUP_SPRITE;
+  if (visualId === FAIL_CUP_VISUAL) return FAIL_CUP_SPRITE;
+  const drink = getItem(visualId);
+  if (drink?.kind === 'drink' && drink.sprite) return drink.sprite;
+  return EMPTY_CUP_SPRITE;
+}
+
+export function trayCupSpriteUrl(visualId) {
+  return `./assets/item/${getTrayCupSpriteFilename(visualId)}`;
+}
+
+/** 全部托盘杯成品贴图路径（预加载用） */
+export function allTrayCupSpriteUrls() {
+  const urls = [
+    `./assets/item/${EMPTY_CUP_SPRITE}`,
+    `./assets/item/${FAIL_CUP_SPRITE}`,
+  ];
+  for (const d of DRINKS) {
+    if (d.sprite) urls.push(`./assets/item/${d.sprite}`);
+  }
+  return [...new Set(urls)];
 }

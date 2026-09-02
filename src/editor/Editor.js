@@ -5,11 +5,7 @@ import {
 import { drawEditorOverlay } from './EditorDraw.js';
 import {
   findCustomerPosition,
-  findMaterialPosition,
-  findStation,
   syncCustomerDisplay,
-  syncMaterialDisplay,
-  syncStationDisplay,
   getPointScale,
   setPointScale,
   cloneLayout,
@@ -24,10 +20,10 @@ export class Editor {
     this.active = false;
     this.config = null;
 
-    // null | 'material' | 'craft' | 'deliver' | 'customer'
+    // null | 'customer'
     this.editTool = null;
 
-    // { type: 'item', positionId } | { type: 'station', kind, index, id } | { type: 'customer', index, id }
+    // { type: 'customer', index, id }
     this.selected = null;
 
     this.dragging = false;
@@ -36,6 +32,8 @@ export class Editor {
 
     this.buttons = [];
     this._lastTouchAt = 0;
+    /** 一键隐藏：只留背景，点任意处恢复 */
+    this.uiHidden = false;
 
     this.onSelectionChange = null;
     this.onConfigChange = null;
@@ -77,6 +75,13 @@ export class Editor {
     const pos = this._screenToDesign(e);
     if (!pos) return;
 
+    // 隐藏 UI 时：点任意处恢复，不触发编辑
+    if (this.uiHidden) {
+      e.preventDefault();
+      this.setUiHidden(false);
+      return;
+    }
+
     const btn = this._hitButton(pos.x, pos.y);
     if (btn) {
       e.preventDefault();
@@ -104,20 +109,6 @@ export class Editor {
   }
 
   _pickAt(px, py) {
-    if (this.editTool === 'material') {
-      const pos = this.game.materialArea.pickPosition(
-        px,
-        py,
-        this.selected && this.selected.type === 'item' ? this.selected.positionId : null
-      );
-      if (!pos) return null;
-      return { type: 'item', positionId: pos.id };
-    }
-    if (this.editTool === 'craft' || this.editTool === 'deliver') {
-      const hit = this.game.craftBoard.pickStationPoint(px, py, this.editTool);
-      if (!hit) return null;
-      return { type: 'station', kind: hit.kind, index: hit.index, id: hit.id };
-    }
     if (this.editTool === 'customer') {
       const hit = this.game.customers.pickSlot(px, py);
       if (!hit) return null;
@@ -134,22 +125,6 @@ export class Editor {
     syncCustomerDisplay(this.game, cfgPos);
   }
 
-  _findMaterialPosition(positionId) {
-    return findMaterialPosition(this.config, positionId);
-  }
-
-  _findStation(kind, idOrIndex) {
-    return findStation(this, kind, idOrIndex);
-  }
-
-  _syncMaterialDisplay(cfgPos) {
-    syncMaterialDisplay(this.game, cfgPos);
-  }
-
-  _syncStationDisplay(kind, cfgPos) {
-    syncStationDisplay(this, kind, cfgPos);
-  }
-
   _getPointScale(p, fallbackKey) {
     return getPointScale(this, p, fallbackKey);
   }
@@ -161,16 +136,6 @@ export class Editor {
   _captureSelectedValues() {
     if (!this.selected) return null;
     const s = this.selected;
-    if (s.type === 'item') {
-      const p = this._findMaterialPosition(s.positionId);
-      if (!p) return null;
-      return { x: p.x ?? 0, y: p.y ?? 0, itemScale: this._getPointScale(p, 'material') };
-    }
-    if (s.type === 'station') {
-      const p = this._findStation(s.kind, s.index);
-      if (!p) return null;
-      return { x: p.x ?? 0, y: p.y ?? 0, itemScale: this._getPointScale(p, 'station') };
-    }
     if (s.type === 'customer') {
       const p = this._findCustomerPosition(s.index);
       if (!p) return null;
@@ -183,32 +148,6 @@ export class Editor {
     const s = this.selected;
     const sv = this.dragStartValues;
     if (!s || !sv) return;
-
-    if (s.type === 'item') {
-      const p = this._findMaterialPosition(s.positionId);
-      if (!p) return;
-      if (shiftKey) {
-        this._setPointScale(p, sv.itemScale + (dx + dy) / 200, (x) => this._syncMaterialDisplay(x));
-      } else {
-        p.x = Math.round(sv.x + dx);
-        p.y = Math.round(sv.y + dy);
-        this._syncMaterialDisplay(p);
-      }
-      return;
-    }
-
-    if (s.type === 'station') {
-      const p = this._findStation(s.kind, s.index);
-      if (!p) return;
-      if (shiftKey) {
-        this._setPointScale(p, sv.itemScale + (dx + dy) / 200, (x) => this._syncStationDisplay(s.kind, x));
-      } else {
-        p.x = Math.round(sv.x + dx);
-        p.y = Math.round(sv.y + dy);
-        this._syncStationDisplay(s.kind, p);
-      }
-      return;
-    }
 
     if (s.type === 'customer') {
       const p = this._findCustomerPosition(s.index);
@@ -224,7 +163,7 @@ export class Editor {
   }
 
   _onMove(e) {
-    if (!this.active || !this.editTool || !this.dragging || !this.selected || !this.dragStartValues) return;
+    if (!this.active || this.uiHidden || !this.editTool || !this.dragging || !this.selected || !this.dragStartValues) return;
     const pos = this._screenToDesign(e);
     if (!pos) return;
     this._applyDrag(pos.x - this.dragStart.x, pos.y - this.dragStart.y, e.shiftKey);
@@ -241,7 +180,7 @@ export class Editor {
   }
 
   _onWheel(e) {
-    if (!this.active || !this.editTool || !this.selected) return;
+    if (!this.active || this.uiHidden || !this.editTool || !this.selected) return;
     if (!this._screenToDesign(e)) return;
     e.preventDefault();
 
@@ -249,15 +188,7 @@ export class Editor {
     const step = e.shiftKey ? 0.05 : 0.02;
     const s = this.selected;
 
-    if (s.type === 'item') {
-      const p = this._findMaterialPosition(s.positionId);
-      if (!p) return;
-      this._setPointScale(p, this._getPointScale(p, 'material') + dir * step, (x) => this._syncMaterialDisplay(x));
-    } else if (s.type === 'station') {
-      const p = this._findStation(s.kind, s.index);
-      if (!p) return;
-      this._setPointScale(p, this._getPointScale(p, 'station') + dir * step, (x) => this._syncStationDisplay(s.kind, x));
-    } else if (s.type === 'customer') {
+    if (s.type === 'customer') {
       const p = this._findCustomerPosition(s.index);
       if (!p) return;
       this._setPointScale(p, this._getPointScale(p, 'customer') + dir * step, (x) => this._syncCustomerDisplay(x));
@@ -278,7 +209,7 @@ export class Editor {
   }
 
   _onKey(e) {
-    if (!this.active || !this.editTool || !this.selected) return;
+    if (!this.active || this.uiHidden || !this.editTool || !this.selected) return;
     if (this._isTypingTarget(e)) return;
     const step = e.shiftKey ? 10 : 1;
     let dx = 0, dy = 0;
@@ -294,33 +225,19 @@ export class Editor {
     e.preventDefault();
 
     const s = this.selected;
-    if (s.type === 'item') {
-      const p = this._findMaterialPosition(s.positionId);
+    if (s.type === 'customer') {
+      const p = this._findCustomerPosition(s.index);
       if (!p) return;
       if (e.shiftKey) {
         this._setPointScale(
           p,
-          this._getPointScale(p, 'material') + (e.key === 'ArrowUp' || e.key === 'ArrowRight' ? step * 0.02 : -step * 0.02),
-          (x) => this._syncMaterialDisplay(x)
+          this._getPointScale(p, 'customer') + (e.key === 'ArrowUp' || e.key === 'ArrowRight' ? step * 0.02 : -step * 0.02),
+          (x) => this._syncCustomerDisplay(x)
         );
       } else {
         p.x = Math.round((p.x ?? 0) + dx);
         p.y = Math.round((p.y ?? 0) + dy);
-        this._syncMaterialDisplay(p);
-      }
-    } else if (s.type === 'station') {
-      const p = this._findStation(s.kind, s.index);
-      if (!p) return;
-      if (e.shiftKey) {
-        this._setPointScale(
-          p,
-          this._getPointScale(p, 'station') + (e.key === 'ArrowUp' || e.key === 'ArrowRight' ? step * 0.02 : -step * 0.02),
-          (x) => this._syncStationDisplay(s.kind, x)
-        );
-      } else {
-        p.x = Math.round((p.x ?? 0) + dx);
-        p.y = Math.round((p.y ?? 0) + dy);
-        this._syncStationDisplay(s.kind, p);
+        this._syncCustomerDisplay(p);
       }
     }
 
@@ -359,40 +276,6 @@ export class Editor {
   _getSelectedSnapshot() {
     if (!this.selected) return null;
     const s = this.selected;
-    if (s.type === 'item') {
-      const p = this._findMaterialPosition(s.positionId);
-      if (!p) return null;
-      return {
-        type: 'item',
-        label: `放置点 ${p.id}`,
-        positionId: p.id,
-        fields: [
-          { key: 'x', label: 'x', value: Math.round(p.x ?? 0), step: 1 },
-          { key: 'y', label: 'y', value: Math.round(p.y ?? 0), step: 1 },
-          { key: 'itemScale', label: 'scale', value: this._getPointScale(p, 'material'), min: 0.1, max: 5, step: 0.02 },
-        ]
-      };
-    }
-    if (s.type === 'station') {
-      const p = this._findStation(s.kind, s.index);
-      if (!p) return null;
-      const title = s.kind === 'deliver'
-        ? '交付点'
-        : (p.id === 'craftResult'
-          ? '成品位'
-          : (String(p.id).startsWith('craftL')
-            ? '合成位'
-            : '合成点'));
-      return {
-        type: 'station',
-        label: `${title} ${p.id}`,
-        fields: [
-          { key: 'x', label: 'x', value: Math.round(p.x ?? 0), step: 1 },
-          { key: 'y', label: 'y', value: Math.round(p.y ?? 0), step: 1 },
-          { key: 'itemScale', label: 'scale', value: this._getPointScale(p, 'station'), min: 0.1, max: 5, step: 0.02 },
-        ]
-      };
-    }
     if (s.type === 'customer') {
       const p = this._findCustomerPosition(s.index);
       if (!p) return null;
@@ -419,25 +302,7 @@ export class Editor {
       value = rawValue;
     }
 
-    if (s.type === 'item') {
-      const p = this._findMaterialPosition(s.positionId);
-      if (!p) return;
-      if (fieldKey === 'itemScale') {
-        this._setPointScale(p, value, (x) => this._syncMaterialDisplay(x));
-      } else {
-        p[fieldKey] = (fieldKey === 'x' || fieldKey === 'y') && typeof value === 'number' ? Math.round(value) : value;
-        this._syncMaterialDisplay(p);
-      }
-    } else if (s.type === 'station') {
-      const p = this._findStation(s.kind, s.index);
-      if (!p) return;
-      if (fieldKey === 'itemScale') {
-        this._setPointScale(p, value, (x) => this._syncStationDisplay(s.kind, x));
-      } else {
-        p[fieldKey] = (fieldKey === 'x' || fieldKey === 'y') && typeof value === 'number' ? Math.round(value) : value;
-        this._syncStationDisplay(s.kind, p);
-      }
-    } else if (s.type === 'customer') {
+    if (s.type === 'customer') {
       const p = this._findCustomerPosition(s.index);
       if (!p) return;
       if (fieldKey === 'itemScale') {
@@ -459,12 +324,30 @@ export class Editor {
   }
 
   _setTool(tool) {
-    if (!isToolAllowed('A', tool)) tool = 'craft';
+    if (!isToolAllowed('A', tool)) tool = 'customer';
     this.editTool = (this.editTool === tool) ? null : tool;
     this.selected = null;
     this.dragging = false;
     this.dragStartValues = null;
     this._notifySelection();
+    this._redraw();
+  }
+
+  /**
+   * 一键隐藏 / 恢复界面（隐藏时只留背景）
+   * @param {boolean} hidden
+   */
+  setUiHidden(hidden) {
+    this.uiHidden = !!hidden;
+    if (this.uiHidden) {
+      this.dragging = false;
+      this.dragStartValues = null;
+      this.buttons = [];
+      const panel = document.getElementById('inspectorPanel');
+      if (panel) panel.style.display = 'none';
+    } else {
+      this._notifySelection();
+    }
     this._redraw();
   }
 
@@ -479,6 +362,7 @@ export class Editor {
       reloadGameFromEditorConfig(this.game, this.config);
       this.editTool = null;
       this.selected = null;
+      this.uiHidden = false;
     } else {
       this.config = null;
       this.editTool = null;
@@ -486,6 +370,7 @@ export class Editor {
       this.dragging = false;
       this.dragStartValues = null;
       this.buttons = [];
+      this.uiHidden = false;
     }
     this._notifySelection();
     this._redraw();

@@ -175,8 +175,8 @@ export class RecipeBook {
     const listPad = 10;
     // 略小于玩法区，保证图+字都落在每行卡片内
     const rowH = 148;
-    const drawScaleMat = 0.22;   // pl_ → 约 70×109
-    const drawScaleDrink = 0.44; // sp_ → 约 74×108
+    const drawScaleMat = 0.18;
+    const drawScaleDrink = 0.28;
     const listTop = p.y + headerH;
     const listBottom = p.y + p.h - 14;
     const listH = listBottom - listTop;
@@ -234,47 +234,49 @@ export class RecipeBook {
         continue;
       }
 
-      const idA = recipe.ingredients[0];
-      const idB = recipe.ingredients[1];
+      const ings = recipe.ingredients || [];
       const result = getItem(recipe.result);
-      const nameA = getItem(idA)?.name || idA;
-      const nameB = getItem(idB)?.name || idB;
       const nameR = result?.name || recipe.name;
 
       const cardY = y;
       const cardH = rowH - 10;
+      const cardX = p.x + listPad;
+      const cardW = p.w - listPad * 2;
       ctx.fillStyle = 'rgba(255,255,255,0.07)';
-      this._roundRect(ctx, p.x + listPad, cardY, p.w - listPad * 2, cardH, 12);
+      this._roundRect(ctx, cardX, cardY, cardW, cardH, 12);
       ctx.fill();
 
-      // 图标区偏上，文字固定贴卡片底部内侧，避免溢出
-      const iconY = cardY + 58;
-      const labelY = cardY + cardH - 18;
-      const ax = p.x + 52;
-      const bx = p.x + p.w / 2;
-      const rx = p.x + p.w - 52;
-      const colW = 96;
+      const iconY = cardY + 52;
+      const labelY = cardY + cardH - 16;
+      const resultX = cardX + cardW - 48;
+      const ingAreaLeft = cardX + 16;
+      const ingAreaRight = resultX - 36;
+      const n = Math.max(1, ings.length);
+      const step = n <= 1 ? 0 : (ingAreaRight - ingAreaLeft) / (n - 1);
 
-      this._drawItem(ctx, idA, ax, iconY, drawScaleMat, drawScaleDrink);
-      this._drawLabel(ctx, nameA, ax, labelY, colW, '#f5e6c8', 'bold 13px sans-serif');
+      for (let i = 0; i < ings.length; i++) {
+        const id = ings[i];
+        const ix = n === 1 ? (ingAreaLeft + ingAreaRight) / 2 : ingAreaLeft + step * i;
+        this._drawItem(ctx, id, ix, iconY, drawScaleMat, drawScaleDrink);
+        this._drawLabel(ctx, getItem(id)?.name || id, ix, labelY, 56, '#f5e6c8', 'bold 11px sans-serif');
+        if (i < ings.length - 1) {
+          const nx = n === 1 ? ix : ingAreaLeft + step * (i + 1);
+          ctx.fillStyle = '#ffd54a';
+          ctx.font = 'bold 16px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText('+', (ix + nx) / 2, iconY);
+        }
+      }
 
       ctx.fillStyle = '#ffd54a';
-      ctx.font = 'bold 22px sans-serif';
+      ctx.font = 'bold 20px sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('+', (ax + bx) / 2, iconY);
+      ctx.fillText('→', resultX - 22, iconY);
 
-      this._drawItem(ctx, idB, bx, iconY, drawScaleMat, drawScaleDrink);
-      this._drawLabel(ctx, nameB, bx, labelY, colW, '#f5e6c8', 'bold 13px sans-serif');
-
-      ctx.fillStyle = '#ffd54a';
-      ctx.font = 'bold 22px sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText('→', (bx + rx) / 2, iconY);
-
-      this._drawItem(ctx, recipe.result, rx, iconY, drawScaleMat, drawScaleDrink);
-      this._drawLabel(ctx, nameR, rx, labelY, colW, '#ffe7a8', 'bold 14px sans-serif');
+      this._drawItem(ctx, recipe.result, resultX, iconY, drawScaleMat, drawScaleDrink);
+      this._drawLabel(ctx, nameR, resultX, labelY, 72, '#ffe7a8', 'bold 12px sans-serif');
 
       y += rowH;
     }

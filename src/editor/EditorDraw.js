@@ -7,8 +7,6 @@ import {
 } from '../config/LayoutConfig.js';
 import {
   cloneLayout,
-  getActiveLayout,
-  isToolAllowed,
   reloadGameFromEditorConfig,
   getEditorTools,
 } from './layout.js';
@@ -19,97 +17,12 @@ export const HANDLE_HALF = HANDLE_SIZE / 2;
 /** @param {import('./Editor.js').Editor} editor */
 export function drawEditorOverlay(editor, renderer) {
   if (!editor.active || !editor.config) return;
+  if (editor.uiHidden) {
+    editor.buttons = [];
+    return;
+  }
   drawToolbar(editor, renderer);
-  if (editor.editTool === 'material') drawMaterialItems(editor, renderer);
-  if (editor.editTool === 'craft' || editor.editTool === 'deliver') {
-    drawStationSelection(editor, renderer);
-  }
   if (editor.editTool === 'customer') drawCustomerSelection(editor, renderer);
-}
-
-function drawMaterialItems(editor, renderer) {
-  const layer = editor.game.materialArea;
-  const selectedId = editor.selected && editor.selected.type === 'item'
-    ? editor.selected.positionId
-    : null;
-
-  for (const pos of layer.positions) {
-    const cfgPos = editor._findMaterialPosition(pos.id);
-    const cx = cfgPos?.x ?? pos.x;
-    const cy = cfgPos?.y ?? pos.y;
-    const isSel = selectedId === pos.id;
-
-    renderer.ctx.save();
-    renderer.ctx.strokeStyle = isSel ? '#0ff' : 'rgba(255,255,255,0.45)';
-    renderer.ctx.fillStyle = isSel ? 'rgba(0,255,255,0.25)' : 'rgba(255,255,255,0.12)';
-    renderer.ctx.lineWidth = isSel ? 2 : 1;
-    renderer.ctx.beginPath();
-    renderer.ctx.arc(cx, cy, 8, 0, Math.PI * 2);
-    renderer.ctx.fill();
-    renderer.ctx.stroke();
-    renderer.ctx.font = '9px sans-serif';
-    renderer.ctx.fillStyle = isSel ? '#0ff' : 'rgba(255,255,255,0.65)';
-    renderer.ctx.textAlign = 'center';
-    renderer.ctx.fillText(pos.id, cx, cy - 14);
-    renderer.ctx.restore();
-  }
-
-  if (selectedId) {
-    const pos = layer.getPosition(selectedId) || editor._findMaterialPosition(selectedId);
-    const item = layer.getPositionScreen(pos);
-    if (item && item.img) {
-      renderer.drawImage(item.img, item.x, item.y, item.w, item.h);
-      drawSelectionBox(editor, renderer, item, selectedId, editor._findMaterialPosition(selectedId), 'material');
-    }
-  }
-}
-
-function drawStationSelection(editor, renderer) {
-  if (!editor.selected || editor.selected.type !== 'station') return;
-  const p = editor._findStation(editor.selected.kind, editor.selected.index);
-  if (!p) return;
-
-  if (editor.selected.kind === 'deliver') {
-    const item = editor.game.craftBoard.getDeliverPreviewScreen(p);
-    if (item && item.img) {
-      drawSelectionBox(editor, renderer, item, p.id, p, 'station');
-      return;
-    }
-  }
-
-  if (editor.selected.kind === 'craft' && p.id === 'craftResult') {
-    const item = editor.game.craftBoard.getCraftResultPreviewScreen(p);
-    if (item && item.img) {
-      drawSelectionBox(editor, renderer, item, p.id, p, 'station');
-      return;
-    }
-  }
-
-  // craftL*：用原料罐预览，缩放手柄才会跟着变大变小
-  if (editor.selected.kind === 'craft') {
-    const item = editor.game.craftBoard.getCraftIngredientPreviewScreen?.(p);
-    if (item && item.img) {
-      drawSelectionBox(editor, renderer, item, p.id, p, 'station');
-      return;
-    }
-  }
-
-  const scale = editor._getPointScale(p, 'station');
-  const r = Math.max(16, 40 * (scale / 0.25));
-  renderer.ctx.save();
-  renderer.ctx.strokeStyle = editor.selected.kind === 'deliver' ? '#fa0' : '#0ff';
-  renderer.ctx.lineWidth = 2;
-  renderer.ctx.setLineDash([4, 2]);
-  renderer.ctx.strokeRect(p.x - r, p.y - r, r * 2, r * 2);
-  renderer.ctx.setLineDash([]);
-  renderer.ctx.beginPath();
-  renderer.ctx.arc(p.x + r, p.y + r, HANDLE_HALF, 0, Math.PI * 2);
-  renderer.ctx.fillStyle = renderer.ctx.strokeStyle;
-  renderer.ctx.fill();
-  renderer.ctx.font = '9px sans-serif';
-  renderer.ctx.textAlign = 'center';
-  renderer.ctx.fillText(`${p.id} ${Math.round(p.x)},${Math.round(p.y)} s=${scale.toFixed(2)}`, p.x, p.y - r - 8);
-  renderer.ctx.restore();
 }
 
 function drawCustomerSelection(editor, renderer) {
@@ -238,11 +151,17 @@ function drawToolbar(editor, renderer) {
         editor._redraw();
       },
     },
+    {
+      text: '一键隐藏',
+      w: 64,
+      action: () => { editor.setUiHidden(true); },
+    },
     { text: '退出', action: () => { editor.toggle(); } },
   ];
   cx = startX;
   for (const d of ops) {
-    drawBtn(cx, opY, 50, btnH, d.text, '#ff0', d.action);
-    cx += 50 + pad;
+    const w = d.w || 50;
+    drawBtn(cx, opY, w, btnH, d.text, d.text === '一键隐藏' ? '#8cf' : '#ff0', d.action);
+    cx += w + pad;
   }
 }

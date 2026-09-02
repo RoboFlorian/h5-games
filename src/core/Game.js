@@ -11,17 +11,14 @@ import { onAssetsChanged } from '../resources/AssetCache.js';
 import { preloadModeA, preloadAllGameAssets } from '../resources/AssetManifest.js';
 import { bindPlayPointer } from './PlayInput.js';
 import { drawGameFrame } from './GameDraw.js';
-import { countOrderDemandFromCustomers } from '../systems/MaterialSpawnPolicy.js';
-
+import { FAIL_CUP_VISUAL } from '../config/GameConfig.js';
 const ROUND_MS = 3 * 60 * 1000;
 
 export class Game {
   constructor(canvas) {
     this.renderer = new Renderer(canvas);
 
-    this.config = {
-      hasLevel3Drink: true
-    };
+    this.config = {};
 
     this.layout = loadLayoutConfig();
     this.layoutA = this.layout;
@@ -34,18 +31,33 @@ export class Game {
     // 顾客动画交给主循环驱动，避免双 RAF 抢画导致走路卡顿
     this.customers.onNeedGameTick = () => this._ensureGameLoop();
 
-    // 玩法场景（原模式 A）
+    // 玩法场景（托盘冲泡）
     this.playSceneA = new PlayScene(this);
     this.craftMode = 'A';
 
-    // 点单看原料桌；补货看场上订单缺什么
-    this.customers.getMaterialStock = () => {
-      return this.playSceneA.materialArea?.getStockCounts?.() || {};
-    };
+    this.customers.getMaterialStock = () => ({});
     this.customers.getDesignWidth = () => this.renderer.designWidth;
     this.customers.getOffscreenMarginX = () => this.renderer.getOffscreenMarginX();
-    this.playSceneA.materialArea.getOrderDemand = () => {
-      return countOrderDemandFromCustomers(this.customers.customers);
+    this.customers.getSelectedCupState = () => {
+      const scene = this.playScene;
+      const slot = scene?.workAreas?.selectedSlot ?? -1;
+      if (slot < 0) return null;
+      return scene.cupBrew?.cupState?.[slot] || null;
+    };
+    this.customers.getCupViewForSlot = (slotIndex) => {
+      const scene = this.playScene;
+      if (slotIndex == null || slotIndex < 0) {
+        return { cupState: null, isFail: false };
+      }
+      const cupState = scene?.cupBrew?.cupState?.[slotIndex] || null;
+      const visual = scene?.workAreas?.slotVisual?.[slotIndex];
+      return {
+        cupState,
+        isFail: visual === 'fail' || visual === FAIL_CUP_VISUAL,
+      };
+    };
+    this.playSceneA.cupBrew.onSlotBrewFail = (slotIndex, failed) => {
+      this.customers.setBrewFailAtSlot(slotIndex, failed);
     };
 
     this.recipeBook = new RecipeBook(() => this.requestDraw());
@@ -78,6 +90,7 @@ export class Game {
 
     this.handleResize();
     this._bindVisibleViewport();
+    this._scheduleViewportSync();
     this.recipeBook.bindInput(canvas, (e) => this._screenToDesign(e));
     this.customers.setSpawnLocked(true);
 
@@ -86,39 +99,152 @@ export class Game {
   }
 
   /**
-   * 读取浏览器「真正看得见」的宽高（扣掉地址栏/底栏后的区域）。
-   * @returns {{ w: number, h: number, left: number, top: number }}
+   * 是否处于「沉浸」显示：系统全屏 / 添加到主屏幕。
+   * 普通浏览器页不算，需要按小视口给顶栏底栏让路。
    */
-  _getVisibleViewport() {
-    const vv = window.visualViewport;
-    if (vv && vv.width > 0 && vv.height > 0) {
-      return {
-        w: Math.round(vv.width),
-        h: Math.round(vv.height),
-        left: vv.offsetLeft || 0,
-        top: vv.offsetTop || 0,
-      };
-    }
+  _isImmersiveDisplay() {
+    if (document.fullscreenElement || document.webkitFullscreenElement) return true;
+    if (window.navigator.standalone) return true;
+    try {
+      if (window.matchMedia('(display-mode: standalone)').matches) return true;
+      if (window.matchMedia('(display-mode: fullscreen)').matches) return true;
+    } catch (_) { /* ignore */ }
+    return false;
+  }
+
+  /** 读取 CSS env(safe-area-inset-*)，单位 CSS 像素 */
+  _getSafeAreaInsets() {
+    const root = getComputedStyle(document.documentElement);
+    const read = (name) => {
+      const v = parseFloat(root.getPropertyValue(name));
+      return Number.isFinite(v) ? v : 0;
+    };
     return {
-      w: Math.round(window.innerWidth || 1),
-      h: Math.round(window.innerHeight || 1),
-      left: 0,
-      top: 0,
+      top: read('--sat'),
+      right: read('--sar'),
+      bottom: read('--sab'),
+      left: read('--sal'),
     };
   }
 
-  /** 监听可见区变化：旋转、地址栏显隐、visualViewport 滚动 */
+  /** 用隐藏探针量 100svw×100svh（浏览器栏展开时的小视口） */
+  _getSmallViewportSize() {
+    const probe = document.getElementById('vvProbe');
+    if (!probe) return null;
+    const r = probe.getBoundingClientRect();
+    if (!(r.width > 0 && r.height > 0)) return null;
+    return { w: Math.round(r.width), h: Math.round(r.height) };
+  }
+
+  /**
+   * 读取浏览器「真正看得见」的宽高（扣掉地址栏/底栏后的区域）。
+   * 非全屏时取 visualViewport / inner / svh 的较小值，避免 UI 被浏览器栏挡住。
+   * @returns {{ w: number, h: number, left: number, top: number }}
+   */
+  _getVisibleViewport() {
+    const iw = Math.round(window.innerWidth || 1);
+    const ih = Math.round(window.innerHeight || 1);
+    const doc = document.documentElement;
+    const cw = Math.round(doc?.clientWidth || iw);
+    const ch = Math.round(doc?.clientHeight || ih);
+
+    let w = Math.min(iw, cw);
+    let h = Math.min(ih, ch);
+    let left = 0;
+    let top = 0;
+
+    const vv = window.visualViewport;
+    if (vv && vv.width > 0 && vv.height > 0) {
+      w = Math.min(w, Math.round(vv.width));
+      h = Math.min(h, Math.round(vv.height));
+      left = vv.offsetLeft || 0;
+      top = vv.offsetTop || 0;
+    }
+
+    // 普通浏览器页：再与 svh 取较小值（部分机型退出全屏后 vv 仍偏大）
+    if (!this._isImmersiveDisplay()) {
+      const sv = this._getSmallViewportSize();
+      if (sv) {
+        w = Math.min(w, sv.w);
+        h = Math.min(h, sv.h);
+      }
+    }
+
+    return {
+      w: Math.max(1, w),
+      h: Math.max(1, h),
+      left,
+      top,
+    };
+  }
+
+  /** 监听可见区变化：旋转、地址栏显隐、全屏进出、visualViewport 滚动 */
   _bindVisibleViewport() {
     if (this._viewportBound) return;
     this._viewportBound = true;
-    const onChange = () => this.handleResize();
+    const onChange = () => this._scheduleViewportSync();
     window.addEventListener('resize', onChange);
     window.addEventListener('orientationchange', onChange);
+    window.addEventListener('pageshow', onChange);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') onChange();
+    });
+    document.addEventListener('fullscreenchange', onChange);
+    document.addEventListener('webkitfullscreenchange', onChange);
     const vv = window.visualViewport;
     if (vv) {
       vv.addEventListener('resize', onChange);
       vv.addEventListener('scroll', onChange);
     }
+  }
+
+  /**
+   * 浏览器顶/底栏动画未完成时尺寸会抖，连续同步几次。
+   */
+  _scheduleViewportSync() {
+    this.handleResize();
+    if (this._vpSyncTimers) {
+      for (const t of this._vpSyncTimers) clearTimeout(t);
+    }
+    this._vpSyncTimers = [
+      setTimeout(() => this.handleResize(), 50),
+      setTimeout(() => this.handleResize(), 150),
+      setTimeout(() => this.handleResize(), 400),
+    ];
+  }
+
+  handleResize() {
+    try {
+      window.scrollTo(0, 0);
+    } catch (_) { /* ignore */ }
+
+    const { w, h, left, top } = this._getVisibleViewport();
+    const inset = this._getSafeAreaInsets();
+    const canvas = this.renderer.canvas;
+
+    // 沉浸模式扣刘海/Home 条；普通浏览器页靠 visualViewport/svh 躲地址栏
+    const immersive = this._isImmersiveDisplay();
+    const padL = immersive ? inset.left : 0;
+    const padR = immersive ? inset.right : 0;
+    const padT = immersive ? inset.top : 0;
+    // 非沉浸仍可能有手势条 inset，略留一点底边
+    const bottomPad = immersive ? inset.bottom : Math.min(inset.bottom, 24);
+
+    canvas.style.position = 'fixed';
+    canvas.style.left = `${left + padL}px`;
+    canvas.style.top = `${top + padT}px`;
+    canvas.style.right = 'auto';
+    canvas.style.bottom = 'auto';
+    canvas.style.margin = '0';
+    canvas.style.maxWidth = 'none';
+    canvas.style.maxHeight = 'none';
+
+    this.renderer.resize(
+      Math.max(1, w - padL - padR),
+      Math.max(1, h - padT - bottomPad)
+    );
+    this._bookUnderlayOk = false;
+    this.draw();
   }
 
   /**
@@ -203,20 +329,6 @@ export class Game {
     return this.playSceneA;
   }
 
-  /** 编辑器兼容：当前制作板 */
-  get craftBoard() {
-    return this.playSceneA.craftBoard;
-  }
-
-  /** 编辑器兼容：原料区 */
-  get materialArea() {
-    return this.playSceneA.materialArea;
-  }
-
-  get craftA() {
-    return this.playSceneA.craftBoard;
-  }
-
   async applyLayoutFromFile() {
     const { layoutA } = await hydrateLayoutFromFile();
     this.layoutA = layoutA;
@@ -230,28 +342,6 @@ export class Game {
   /** 同步正在使用的布局引用 */
   _syncActiveLayout() {
     this.layout = this.layoutA || loadLayoutConfig();
-  }
-
-  handleResize() {
-    const { w, h, left, top } = this._getVisibleViewport();
-    const bs = getComputedStyle(document.body);
-    const padL = parseFloat(bs.paddingLeft) || 0;
-    const padR = parseFloat(bs.paddingRight) || 0;
-    const padT = parseFloat(bs.paddingTop) || 0;
-    const padB = parseFloat(bs.paddingBottom) || 0;
-    const canvas = this.renderer.canvas;
-    // 贴住 visualViewport，并再让出刘海/底部安全区
-    canvas.style.position = 'fixed';
-    canvas.style.left = `${left + padL}px`;
-    canvas.style.top = `${top + padT}px`;
-    canvas.style.right = 'auto';
-    canvas.style.bottom = 'auto';
-    this.renderer.resize(
-      Math.max(1, w - padL - padR),
-      Math.max(1, h - padT - padB)
-    );
-    this._bookUnderlayOk = false;
-    this.draw();
   }
 
   get isPlaying() {
@@ -270,7 +360,7 @@ export class Game {
     this.mode = 'menu';
     this.roundState = 'idle';
     this.customers.freezeAndClear();
-    this._resetCraftPlay();
+    this._resetPlayScene();
     this._forceCloseEditor();
     if (this.recipeBook?.open) this.recipeBook.close();
     this.startMenuScene.setLoadProgress(
@@ -303,7 +393,7 @@ export class Game {
       this.stats = { success: 0, fail: 0 };
       this._playDirty = true;
       this._timerRedrawSec = -1;
-      this._resetCraftPlay();
+      this._resetPlayScene();
       this.customers.setSpawnLocked(false);
       this.customers.clearAll();
       this._spawnAt = performance.now() + randRange(500, 1400);
@@ -333,7 +423,7 @@ export class Game {
     this.customers.reloadFromConfig(this.layout);
     this.mode = 'test';
     this.roundState = 'idle';
-    this._resetCraftPlay();
+    this._resetPlayScene();
     this.customers.freezeAndClear();
     this._ensureGameLoop();
     this.draw();
@@ -344,7 +434,7 @@ export class Game {
     this.roundState = 'ended';
     this.roundRemainMs = 0;
     this.customers.freezeAndClear();
-    this._resetCraftPlay();
+    this._resetPlayScene();
     this.draw();
   }
 
@@ -365,7 +455,7 @@ export class Game {
     if (this.editor && this.editor.active) this.editor.toggle();
   }
 
-  _resetCraftPlay() {
+  _resetPlayScene() {
     this.playScene.resetPlay();
   }
 
@@ -390,18 +480,15 @@ export class Game {
       this._timerRedrawSec = timerSec;
       return true;
     }
-    if (this.craftA?.combineVfx?.active) return true;
-    if (this.playScene.craftBoard?.hasActiveToast?.()) return true;
     if (this.playScene.tickGameplay?.(now)) return true;
     for (const c of this.customers.customers) {
-      if (c.phase === 'enter' || c.phase === 'leave' || c.phase === 'speak' || c.phase === 'success') return true;
-    }
-    if (this.customers.customers.some(c => c.phase === 'wait')) {
-      const bucket = Math.floor(now / 500);
-      if (bucket !== this._waitRedrawBucket) {
-        this._waitRedrawBucket = bucket;
-        return true;
-      }
+      if (
+        c.phase === 'enter'
+        || c.phase === 'leave'
+        || c.phase === 'speak'
+        || c.phase === 'success'
+        || c.phase === 'wait' // 耐心条持续缩短，需要每帧重绘
+      ) return true;
     }
     return this._playDirty;
   }
@@ -458,24 +545,50 @@ export class Game {
 
   _tryMatchDeliveries() {
     if (!this.isPlaying) return;
-    const waiting = this.customers.getWaitingCustomers();
-    if (!waiting.length) return;
+    if (!this.customers.getWaitingCustomers().length) return;
 
+    // 自动提交：任意托盘成品 → 最早下单且需要该杯的顾客（不绑站位一对一）
     let matched = true;
     while (matched) {
       matched = false;
-      const stillWaiting = this.customers.getWaitingCustomers();
+      const stillWaiting = this.customers.getWaitingCustomers()
+        .slice()
+        .sort((a, b) => a.phaseT0 - b.phaseT0);
+
       for (const c of stillWaiting) {
         const items = c.order?.items || (c.order?.id ? [{ id: c.order.id, delivered: false }] : []);
-        for (const item of items) {
-          if (!item || item.delivered || !item.id) continue;
-          const taken = this.playScene.takeDeliverMatching(item.id);
-          if (!taken) continue;
-          this.customers.tryFulfillCustomer(c, item.id);
-          matched = true;
-          break;
+        const active = items.find(item => item && !item.delivered);
+        if (!active?.id) continue;
+
+        let traySlot = -1;
+        for (let i = 0; i < 3; i++) {
+          if (this.playScene.isSlotDelivering?.(i)) continue;
+          if (this.playScene.getTrayDrinkId(i) === active.id) {
+            traySlot = i;
+            break;
+          }
         }
-        if (matched) break;
+        if (traySlot < 0) continue;
+
+        const body = this.customers.getCustomerBodyRect(c);
+        if (!body) continue;
+
+        const drinkId = active.id;
+        const started = this.playScene.startDeliverFly({
+          slotIndex: traySlot,
+          drinkId,
+          toX: body.cx,
+          toY: body.y + body.h * 0.28,
+          onComplete: () => {
+            if (c.phase === 'wait') {
+              this.customers.tryFulfillCustomer(c, drinkId);
+            }
+          },
+        });
+        if (!started) continue;
+
+        matched = true;
+        break;
       }
     }
   }

@@ -56,6 +56,119 @@ const PENDING_SILHOUETTE = new WeakSet();
 const ALPHA_MIN = 24;
 let silhouetteBakeChain = Promise.resolve();
 
+/** @type {WeakMap<HTMLImageElement, { minX: number, minY: number, maxX: number, maxY: number, cx: number, cy: number, w: number, h: number }>} */
+const CONTENT_BOUNDS_CACHE = new WeakMap();
+
+/**
+ * 读取贴图不透明区域边界（用于空杯/装水杯等同画布但内容略偏时的对齐）
+ * @param {HTMLImageElement|null|undefined} img
+ * @param {boolean} [allowSync=false]
+ */
+export function getSpriteContentBounds(img, allowSync = false) {
+  if (!img) return null;
+  const cached = CONTENT_BOUNDS_CACHE.get(img);
+  if (cached) return cached;
+  if (!img.complete || !(img.naturalWidth > 0) || !(img.naturalHeight > 0)) return null;
+  if (!allowSync) return null;
+
+  const w = img.naturalWidth;
+  const h = img.naturalHeight;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(img, 0, 0);
+  const data = ctx.getImageData(0, 0, w, h).data;
+
+  let minX = w;
+  let minY = h;
+  let maxX = -1;
+  let maxY = -1;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      if (data[(y * w + x) * 4 + 3] >= ALPHA_MIN) {
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+    }
+  }
+  if (maxX < minX || maxY < minY) return null;
+
+  const bounds = {
+    minX,
+    minY,
+    maxX,
+    maxY,
+    cx: (minX + maxX + 1) / 2,
+    cy: (minY + maxY + 1) / 2,
+    w: maxX - minX + 1,
+    h: maxY - minY + 1,
+  };
+  CONTENT_BOUNDS_CACHE.set(img, bounds);
+  return bounds;
+}
+
+/** 预烘焙内容边界，避免首帧切换状态时错位 */
+export function prebakeSpriteContentBounds(img) {
+  return getSpriteContentBounds(img, true);
+}
+
+/**
+ * 按贴图「内容底边中心」对齐（托盘杯空/装水切换时保持杯底与水平位置一致）
+ * @param {number} feetCx 内容底边中心 X
+ * @param {number} feetCy 内容底边 Y
+ * @param {{ emptyHit?: number, refImg?: HTMLImageElement|null }} [options]
+ *   refImg — 以空杯贴图边界为基准定位（装水杯底部多出的水不会导致跳动）
+ */
+export function spriteAtContentBottom(feetCx, feetCy, img, scale, options = {}) {
+  const empty = options.emptyHit ?? EMPTY_HIT_STATION;
+  const drawImg = img;
+  const alignImg = options.refImg || img;
+
+  if (!drawImg || !drawImg.complete || !(drawImg.naturalWidth > 0)) {
+    return {
+      x: feetCx - empty / 2,
+      y: feetCy - empty,
+      w: empty,
+      h: empty,
+      cx: feetCx,
+      cy: feetCy,
+      img: null,
+      scale,
+    };
+  }
+
+  const nw = drawImg.naturalWidth;
+  const nh = drawImg.naturalHeight;
+  const w = nw * scale;
+  const h = nh * scale;
+  const refNw = alignImg?.naturalWidth || nw;
+  const refNh = alignImg?.naturalHeight || nh;
+  const b = getSpriteContentBounds(alignImg, true) || {
+    minX: 0,
+    minY: 0,
+    maxX: refNw - 1,
+    maxY: refNh - 1,
+    cx: refNw / 2,
+    cy: refNh / 2,
+    w: refNw,
+    h: refNh,
+  };
+  const bottomY = b.maxY + 1;
+  return {
+    x: feetCx - b.cx * scale,
+    y: feetCy - bottomY * scale,
+    w,
+    h,
+    cx: feetCx,
+    cy: feetCy,
+    img: drawImg,
+    scale,
+  };
+}
+
 function bakeDarkSilhouetteSync(img) {
   const cached = DARK_SILHOUETTE_CACHE.get(img);
   if (cached) return cached;
@@ -155,8 +268,8 @@ export function drawSpriteSilhouette(ctx, img, x, y, w, h, options = {}) {
 export function drawSpriteContactShadow(ctx, x, y, w, h, options = {}) {
   if (!ctx || !(w > 0) || !(h > 0)) return;
   const opacity = options.opacity ?? 0.28;
-  const cx = x + w / 2;
-  const cy = y + h * (options.anchorY ?? 0.92);
+  const cx = x + w / 2 + (options.offsetX ?? 0);
+  const cy = y + h * (options.anchorY ?? 0.92) + (options.offsetY ?? 0);
   const rx = w * (options.rxRatio ?? 0.36);
   const ry = Math.max(2.5, h * (options.ryRatio ?? 0.055));
 
@@ -166,6 +279,33 @@ export function drawSpriteContactShadow(ctx, x, y, w, h, options = {}) {
   ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
   ctx.fill();
   ctx.restore();
+}
+
+/** 柜台立式道具：角度/偏移统一，长宽大小可单独传 */
+export const STANDING_PROP_SHADOW_POSE = {
+  anchorY: 0.97,
+  offsetXRatio: -0.01,
+  offsetYRatio: 0.006,
+};
+
+/**
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {number} x
+ * @param {number} y
+ * @param {number} w
+ * @param {number} h
+ * @param {{ rxRatio?: number, ryRatio?: number, opacity?: number, offsetXRatio?: number, offsetYRatio?: number }} [size]
+ */
+export function drawStandingPropShadow(ctx, x, y, w, h, size = {}) {
+  const pose = STANDING_PROP_SHADOW_POSE;
+  drawSpriteContactShadow(ctx, x, y, w, h, {
+    opacity: size.opacity ?? 0.3,
+    anchorY: pose.anchorY,
+    rxRatio: size.rxRatio ?? 0.38,
+    ryRatio: size.ryRatio ?? 0.055,
+    offsetX: w * (size.offsetXRatio ?? pose.offsetXRatio),
+    offsetY: h * (size.offsetYRatio ?? pose.offsetYRatio),
+  });
 }
 
 /** 轻量绘制：接触阴影 + 贴图（制作区/交付区用，比完整投影少一次 drawImage） */

@@ -1,4 +1,4 @@
-// 玩法指针：菜单 / 结算 / 帮助 / 编辑；点击操作（无拖拽）
+// 玩法指针：菜单 / 结算 / 帮助 / 编辑；点选 + 拖杯子到丢弃区
 
 function designFromClient(game, clientX, clientY) {
   const rect = game.renderer.canvas.getBoundingClientRect();
@@ -10,7 +10,7 @@ function designFromClient(game, clientX, clientY) {
 }
 
 /**
- * 绑定一次全局玩法点击（菜单、结算、HUD、点选）
+ * 绑定一次全局玩法点击（菜单、结算、HUD、点选、拖杯）
  * @param {import('./Game.js').Game} game
  */
 export function bindPlayPointer(game) {
@@ -18,8 +18,11 @@ export function bindPlayPointer(game) {
   game._editBtnBound = true;
   const canvas = game.renderer.canvas;
   const hit = (pos, b) => b && pos.x >= b.x && pos.x <= b.x + b.w && pos.y >= b.y && pos.y <= b.y + b.h;
+  let activePointerId = null;
 
-  const handlePointerDown = (pos, _pointerId, e) => {
+  const redraw = () => game.requestDraw();
+
+  const handlePointerDown = (pos, pointerId, e) => {
     if (game.mode !== 'play' && game.mode !== 'test') {
       e.preventDefault();
       return;
@@ -29,11 +32,31 @@ export function bindPlayPointer(game) {
       return;
     }
 
-    const redraw = () => game.requestDraw();
-    const result = game.playScene.onPointerDown(pos, redraw, 0);
+    const result = game.playScene.onPointerDown(pos, redraw, pointerId);
     if (result.handled) {
+      activePointerId = pointerId;
       e.preventDefault();
       if (result.delivered && game.mode === 'play') game._tryMatchDeliveries();
+      game.requestDraw();
+    }
+  };
+
+  const handlePointerMove = (pos, pointerId, e) => {
+    if (activePointerId == null || pointerId !== activePointerId) return;
+    if (game.mode !== 'play' && game.mode !== 'test') return;
+    if (game.playScene.onPointerMove(pos, redraw)) {
+      e.preventDefault();
+      game.requestDraw();
+    }
+  };
+
+  const handlePointerUp = (pos, pointerId, e) => {
+    if (activePointerId == null || pointerId !== activePointerId) return;
+    activePointerId = null;
+    if (game.mode !== 'play' && game.mode !== 'test') return;
+    const result = game.playScene.onPointerUp(pos, redraw);
+    if (result?.handled) {
+      e.preventDefault();
       game.requestDraw();
     }
   };
@@ -115,9 +138,54 @@ export function bindPlayPointer(game) {
     handlePointerDown(pos, 0, e);
   };
 
+  const onMove = (e) => {
+    if (game.editor && game.editor.active) return;
+    if (activePointerId == null) return;
+
+    if (e.type === 'touchmove') {
+      for (let i = 0; i < e.changedTouches.length; i++) {
+        const t = e.changedTouches[i];
+        if (t.identifier !== activePointerId) continue;
+        const touchPos = designFromClient(game, t.clientX, t.clientY);
+        handlePointerMove(touchPos, t.identifier, e);
+      }
+      return;
+    }
+
+    if (e.type === 'mousemove' && activePointerId === 0) {
+      const pos = game._screenToDesign(e) || designFromClient(game, e.clientX, e.clientY);
+      if (!pos) return;
+      handlePointerMove(pos, 0, e);
+    }
+  };
+
+  const onUp = (e) => {
+    if (game.editor && game.editor.active) return;
+    if (activePointerId == null) return;
+
+    if (e.type === 'touchend' || e.type === 'touchcancel') {
+      for (let i = 0; i < e.changedTouches.length; i++) {
+        const t = e.changedTouches[i];
+        if (t.identifier !== activePointerId) continue;
+        const touchPos = designFromClient(game, t.clientX, t.clientY);
+        handlePointerUp(touchPos, t.identifier, e);
+      }
+      return;
+    }
+
+    if ((e.type === 'mouseup' || e.type === 'mouseleave') && activePointerId === 0) {
+      const pos = game._screenToDesign(e) || { x: 0, y: 0 };
+      handlePointerUp(pos, 0, e);
+    }
+  };
+
   canvas.addEventListener('touchstart', onPointer, { passive: false });
   canvas.addEventListener('mousedown', onPointer);
+  canvas.addEventListener('touchmove', onMove, { passive: false });
+  canvas.addEventListener('mousemove', onMove);
+  window.addEventListener('mousemove', onMove);
+  canvas.addEventListener('touchend', onUp, { passive: false });
+  canvas.addEventListener('touchcancel', onUp, { passive: false });
+  canvas.addEventListener('mouseup', onUp);
+  window.addEventListener('mouseup', onUp);
 }
-
-/** @deprecated 玩法已改为纯点击，保留空实现避免旧引用报错 */
-export function bindCraftDrag(_game) {}

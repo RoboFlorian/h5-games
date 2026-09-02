@@ -187,12 +187,19 @@ export function countStockFromSlots(slots) {
   return counts;
 }
 
-/** 用当前库存能否做出该配方 */
+/** 用当前库存能否做出该配方（支持 1～N 种原料） */
 export function recipeDoableWithStock(recipe, stockCounts = {}) {
-  const [a, b] = recipe?.ingredients || [];
-  if (!a || !b) return false;
-  if (a === b) return (stockCounts[a] || 0) >= 2;
-  return (stockCounts[a] || 0) >= 1 && (stockCounts[b] || 0) >= 1;
+  const ings = recipe?.ingredients || [];
+  if (!ings.length) return false;
+  /** @type {Record<string, number>} */
+  const need = {};
+  for (const id of ings) {
+    need[id] = (need[id] || 0) + 1;
+  }
+  for (const [id, n] of Object.entries(need)) {
+    if ((stockCounts[id] || 0) < n) return false;
+  }
+  return true;
 }
 
 function filterRecipesByOrderCap(pool, orderCounts, maxSame) {

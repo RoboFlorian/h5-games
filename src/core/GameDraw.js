@@ -56,13 +56,6 @@ function copyDesignUnderlay(renderer, targetCanvas) {
  * @param {import('./Game.js').Game} game
  */
 export function drawGameFrame(game) {
-  const now = performance.now();
-  // 合成撞击动画只由主循环推进，避免每局多次合成叠出多条 RAF
-  const combineVfx = game.craftA?.combineVfx;
-  if (combineVfx?.active) {
-    combineVfx.tick(now);
-  }
-
   const bookOpen = !!(game.recipeBook && game.recipeBook.open);
   const editing = game.canUseEditor && game.editor && game.editor.active;
   const inMenu = game.mode === 'menu';
@@ -101,11 +94,20 @@ export function drawGameFrame(game) {
 
   const tool = editing ? game.editor.editTool : null;
   const scene = game.playScene;
+  const uiHidden = editing && !!game.editor.uiHidden;
+
+  // 编辑器一键隐藏：只留背景，点任意处由 Editor 恢复
+  if (uiHidden) {
+    scene.drawBackground(game.renderer, { hideCustomers: true });
+    game._ensurePlayPointerBound();
+    return;
+  }
+
   scene.drawBackground(game.renderer, {
     customers: game.customers,
     showCustomerMarkers: tool === 'customer',
   });
-  scene.drawGameplay(game.renderer, { editTool: tool });
+  scene.drawGameplay(game.renderer);
 
   if (game.mode === 'play' && game.roundState === 'playing') {
     drawRoundTimer(game);
