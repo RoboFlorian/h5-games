@@ -9,8 +9,6 @@ const DEFAULT_DISCARD_AREA = './assets/ui/area-mid.png';
 const DISCARD_TRASH_SPRITE = './assets/item/trash.png';
 /** 垃圾桶相对丢弃区高度的缩放 */
 const DISCARD_TRASH_HEIGHT_RATIO = 0.72;
-/** 垃圾桶右缘到丢弃区左缘的间距（设计像素） */
-const DISCARD_TRASH_GAP = 10;
 /** 拖动超过该像素才算真正拖拽（否则当点选） */
 const DRAG_THRESHOLD = 10;
 /** 有杯但未选中超过此时长 → 显示选杯指引箭头 */
@@ -538,9 +536,9 @@ export class WorkAreas {
   draw(renderer) {
     const item = this.getDiscardAreaScreen();
     if (!item?.img || !item.img.complete || item.img.naturalWidth <= 0) return;
-    // 先画 area / 垃圾桶，再画呼吸提示（提示要盖在 area 上层才看得见）
+    // 先画 area / 居中垃圾桶，再画呼吸提示（提示要盖在 area 上层才看得见）
     renderer.drawImage(item.img, item.x, item.y, item.w, item.h);
-    drawDiscardTrashBeside(renderer.ctx, item, this.images[DISCARD_TRASH_SPRITE]);
+    drawDiscardTrashCentered(renderer.ctx, item, this.images[DISCARD_TRASH_SPRITE]);
     if (this.hasFailCup()) {
       drawDiscardBreathPulse(renderer.ctx, item, performance.now());
     }
@@ -676,18 +674,18 @@ function drawSelectHintArrow(ctx, cx, cupTopY, now) {
 }
 
 /**
- * 丢弃区左侧画垃圾桶贴图
+ * 丢弃区正中画垃圾桶贴图
  * @param {CanvasRenderingContext2D} ctx
  * @param {{ x: number, y: number, w: number, h: number }} area
  * @param {HTMLImageElement|null|undefined} icon
  */
-function drawDiscardTrashBeside(ctx, area, icon) {
+function drawDiscardTrashCentered(ctx, area, icon) {
   if (!icon || !icon.complete || icon.naturalWidth <= 0) return;
   const targetH = area.h * DISCARD_TRASH_HEIGHT_RATIO;
   const scale = targetH / icon.naturalHeight;
   const tw = icon.naturalWidth * scale;
   const th = icon.naturalHeight * scale;
-  const x = area.x - DISCARD_TRASH_GAP - tw;
+  const x = area.x + (area.w - tw) * 0.5;
   const y = area.y + (area.h - th) * 0.5;
   ctx.save();
   ctx.drawImage(icon, x, y, tw, th);

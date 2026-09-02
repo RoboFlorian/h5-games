@@ -35,11 +35,14 @@ export class StaticProp {
     const block = cfg[this.configKey] || {};
     this.sprite = block.sprite || this.defaultSprite;
     this.defaultScale = block.itemScale ?? this.defaultScale;
+    if (block.withShadow != null) this.withShadow = !!block.withShadow;
     this.shadow = {
       rxRatio: block.shadow?.rxRatio ?? this.defaultShadow.rxRatio,
       ryRatio: block.shadow?.ryRatio ?? this.defaultShadow.ryRatio,
       opacity: block.shadow?.opacity ?? this.defaultShadow.opacity,
       offsetXRatio: block.shadow?.offsetXRatio ?? this.defaultShadow.offsetXRatio,
+      offsetYRatio: block.shadow?.offsetYRatio ?? this.defaultShadow.offsetYRatio,
+      anchorY: block.shadow?.anchorY ?? this.defaultShadow.anchorY,
     };
     this.positions = (block.positions || []).map(p => ({
       id: p.id,

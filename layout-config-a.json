@@ -38,6 +38,7 @@
   "waterProp": {
     "sprite": "./assets/item/water.png",
     "itemScale": 0.55,
+    "withShadow": false,
     "shadow": { "rxRatio": 0.34, "ryRatio": 0.05, "opacity": 0.28, "offsetXRatio": -0.08 },
     "positions": [
       { "id": "water0", "x": 330, "y": 445, "itemScale": 0.55 }
@@ -47,6 +48,7 @@
     "sprite": "./assets/item/bottle.png",
     "visible": true,
     "itemScale": 0.51,
+    "withShadow": false,
     "shadow": { "rxRatio": 0.34, "ryRatio": 0.05, "opacity": 0.28, "offsetXRatio": -0.08 },
     "positions": [
       { "id": "bottle0", "x": 55, "y": 445, "itemScale": 0.51 }
@@ -74,7 +76,15 @@
     "sprite": "./assets/item/milk.png",
     "visible": true,
     "itemScale": 0.55,
-    "shadow": { "rxRatio": 0.34, "ryRatio": 0.05, "opacity": 0.28, "offsetXRatio": -0.04 },
+    "withShadow": false,
+    "shadow": {
+      "rxRatio": 0.32,
+      "ryRatio": 0.042,
+      "opacity": 0.28,
+      "offsetXRatio": 0.03,
+      "offsetYRatio": -0.01,
+      "anchorY": 0.90
+    },
     "positions": [
       { "id": "milk0", "x": 192, "y": 445, "itemScale": 0.55 }
     ]

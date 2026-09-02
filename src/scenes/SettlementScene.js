@@ -42,7 +42,6 @@ export class SettlementScene {
     ctx.fillStyle = '#f5e6c8';
     ctx.font = '20px sans-serif';
     ctx.fillText(`完成订单  ${stats.success ?? 0}`, W / 2, statsY);
-    ctx.fillText(`失败订单  ${stats.fail ?? 0}`, W / 2, statsY + 44);
 
     const btnW = 180;
     const btnH = 48;

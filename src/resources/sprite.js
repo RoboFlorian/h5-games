@@ -300,7 +300,7 @@ export function drawStandingPropShadow(ctx, x, y, w, h, size = {}) {
   const pose = STANDING_PROP_SHADOW_POSE;
   drawSpriteContactShadow(ctx, x, y, w, h, {
     opacity: size.opacity ?? 0.3,
-    anchorY: pose.anchorY,
+    anchorY: size.anchorY ?? pose.anchorY,
     rxRatio: size.rxRatio ?? 0.38,
     ryRatio: size.ryRatio ?? 0.055,
     offsetX: w * (size.offsetXRatio ?? pose.offsetXRatio),

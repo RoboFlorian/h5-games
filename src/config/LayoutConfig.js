@@ -76,7 +76,8 @@ export const DEFAULTS_A = {
   waterProp: {
     sprite: './assets/item/water.png',
     itemScale: 0.55,
-    // 阴影大小单独配；角度/偏移走全局 STANDING_PROP_SHADOW_POSE
+    // 柜台三件套（空杯/牛奶/水壶）统一不画程序阴影
+    withShadow: false,
     shadow: { rxRatio: 0.34, ryRatio: 0.05, opacity: 0.28, offsetXRatio: -0.08 },
     positions: [
       { id: 'water0', x: 330, y: 445, itemScale: 0.55 },
@@ -88,6 +89,7 @@ export const DEFAULTS_A = {
     visible: true,
     // 与水壶显示高度接近：228*0.55 ≈ 245*0.51
     itemScale: 0.51,
+    withShadow: false,
     shadow: { rxRatio: 0.34, ryRatio: 0.05, opacity: 0.28, offsetXRatio: -0.08 },
     positions: [
       { id: 'bottle0', x: 55, y: 445, itemScale: 0.51 },
@@ -118,7 +120,15 @@ export const DEFAULTS_A = {
     visible: true,
     // 显示高度接近水壶：220*0.55 ≈ 121（水壶约 125）
     itemScale: 0.55,
-    shadow: { rxRatio: 0.34, ryRatio: 0.05, opacity: 0.28, offsetXRatio: -0.04 },
+    withShadow: false,
+    shadow: {
+      rxRatio: 0.32,
+      ryRatio: 0.042,
+      opacity: 0.28,
+      offsetXRatio: 0.03,
+      offsetYRatio: -0.01,
+      anchorY: 0.90,
+    },
     positions: [
       // bottle0(55) 与 water0(330) 中间
       { id: 'milk0', x: 192, y: 445, itemScale: 0.55 },
@@ -252,6 +262,7 @@ function ensureStaticProp(cfg, key) {
   if (!cfg[key].sprite) cfg[key].sprite = defaults.sprite;
   if (cfg[key].itemScale == null) cfg[key].itemScale = defaults.itemScale;
   if (cfg[key].visible == null && defaults.visible != null) cfg[key].visible = defaults.visible;
+  if (cfg[key].withShadow == null && defaults.withShadow != null) cfg[key].withShadow = defaults.withShadow;
   if (!cfg[key].shadow && defaults.shadow) {
     cfg[key].shadow = JSON.parse(JSON.stringify(defaults.shadow));
   } else if (cfg[key].shadow && defaults.shadow) {
@@ -263,6 +274,9 @@ function ensureStaticProp(cfg, key) {
     }
     if (cfg[key].shadow.offsetYRatio == null && defaults.shadow.offsetYRatio != null) {
       cfg[key].shadow.offsetYRatio = defaults.shadow.offsetYRatio;
+    }
+    if (cfg[key].shadow.anchorY == null && defaults.shadow.anchorY != null) {
+      cfg[key].shadow.anchorY = defaults.shadow.anchorY;
     }
   }
   for (const p of cfg[key].positions) {

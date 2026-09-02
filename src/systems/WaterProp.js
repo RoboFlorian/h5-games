@@ -1,4 +1,4 @@
-// water 素材（水壶）：绘制 + 底部接触阴影
+// water 素材（水壶）：绘制；柜台三件套默认不画程序阴影
 import { loadLayoutConfig } from '../config/LayoutConfig.js';
 import { loadImage, getCachedImage } from '../resources/AssetCache.js';
 import { spriteAt, drawStandingPropShadow } from '../resources/sprite.js';
@@ -10,6 +10,7 @@ export class WaterProp {
     this.onReady = onReady;
     this.sprite = './assets/item/water.png';
     this.defaultScale = 0.55;
+    this.withShadow = false;
     this.shadow = { ...DEFAULT_SHADOW };
     /** @type {{ id: string, x: number, y: number, itemScale?: number }[]} */
     this.positions = [];
@@ -23,6 +24,7 @@ export class WaterProp {
     const block = cfg.waterProp || {};
     this.sprite = block.sprite || './assets/item/water.png';
     this.defaultScale = block.itemScale ?? 0.55;
+    this.withShadow = block.withShadow === true;
     this.shadow = {
       rxRatio: block.shadow?.rxRatio ?? DEFAULT_SHADOW.rxRatio,
       ryRatio: block.shadow?.ryRatio ?? DEFAULT_SHADOW.ryRatio,
@@ -78,7 +80,9 @@ export class WaterProp {
     for (const pos of this.positions) {
       const item = this.getScreen(pos);
       if (!item.img) continue;
-      drawStandingPropShadow(ctx, item.x, item.y, item.w, item.h, this.shadow);
+      if (this.withShadow) {
+        drawStandingPropShadow(ctx, item.x, item.y, item.w, item.h, this.shadow);
+      }
       ctx.drawImage(item.img, item.x, item.y, item.w, item.h);
     }
   }

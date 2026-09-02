@@ -115,7 +115,7 @@ export class PlayScene {
       './assets/item/bottle.png',
       0.51,
       redraw,
-      { shadow: { rxRatio: 0.34, ryRatio: 0.05, opacity: 0.28, offsetXRatio: -0.08 } },
+      { withShadow: false },
     );
     /** 柜台牛奶：空杯与水壶之间，倾倒加牛奶基底 */
     this.milkProp = new StaticProp(
@@ -123,7 +123,7 @@ export class PlayScene {
       './assets/item/milk.png',
       0.55,
       redraw,
-      { shadow: { rxRatio: 0.34, ryRatio: 0.05, opacity: 0.28, offsetXRatio: -0.04 } },
+      { withShadow: false },
     );
     /** 货架原料下方的方形木质托盘 */
     this.shelfTrayProp = new StaticProp(
