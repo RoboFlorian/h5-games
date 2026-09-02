@@ -38,11 +38,11 @@ export class StartMenuScene {
     ctx.font = 'bold 42px Georgia, "Songti SC", serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('想玩一百遍沙威玛', W / 2, H * 0.22);
+    ctx.fillText('我爱打工', W / 2, H * 0.22);
 
     ctx.fillStyle = 'rgba(245, 230, 200, 0.72)';
     ctx.font = '15px sans-serif';
-    ctx.fillText('我就知道你想玩沙威玛', W / 2, H * 0.22 + 42);
+    ctx.fillText('我爱打黑工', W / 2, H * 0.22 + 42);
 
     const btnW = 240;
     const btnH = 48;
