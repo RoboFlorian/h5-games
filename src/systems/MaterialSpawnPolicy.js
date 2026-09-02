@@ -1,6 +1,13 @@
 // 原料开局/补货与点单偏好（中等难度）：
 // 有规划空间，偶尔紧缺；不保姆，也不纯看脸
-import { MATERIALS, getCraftableRecipes, getItem, BASE_INGREDIENTS } from '../config/GameConfig.js';
+import {
+  MATERIALS,
+  getCraftableRecipes,
+  getItem,
+  BASE_INGREDIENTS,
+  getPathRecipesForTier,
+  isRecipeAllowedForTier,
+} from '../config/GameConfig.js';
 
 /** 场上同款订单同时最多 2 个（不允许 3 个完全相同） */
 export const MAX_SAME_ORDER_ON_FIELD = 2;
@@ -14,8 +21,8 @@ export const DUAL_ORDER_CHANCE = 0.5;
 /**
  * 难度节点：完成成功订单数 → 升档
  * 0: 仅基底（白水/牛奶），最多 1 客
- * 1: +1 原料（茶/咖啡等），最多 2 客
- * 2: +2 原料，最多 3 客
+ * 1: +1 原料（茶/咖啡/柠檬/糖等，不含珍珠），最多 2 客
+ * 2: +2 原料 + 珍珠，最多 3 客
  * 3: 全菜单（含拿铁星等），最多 3 客、刷得更快
  */
 export const DIFFICULTY_SUCCESS_GATES = [10, 30, 50];
@@ -75,10 +82,38 @@ export function canDualOrderForTier(tier = 0) {
   return (tier | 0) >= 3;
 }
 
-/** 当前档位可点的配方（按额外原料上限过滤） */
+/**
+ * 货架原料展示顺序（左→右、上→下填 8 格；水/牛奶在柜台，不占货架）
+ * 按解锁先后排列
+ */
+export const SHELF_MATERIAL_KIND_ORDER = [
+  'tea',
+  'coffee',
+  'lemon',
+  'sugar',
+  'baboo',
+  'scream',
+  'starsugar',
+];
+
+/**
+ * 当前难度档货架上应出现的原料 kind 列表（已按格子填充顺序排好）
+ * @param {number} [tier=0]
+ * @returns {string[]}
+ */
+export function getShelfMaterialKindsForTier(tier = 0) {
+  const needed = new Set();
+  for (const r of getPathRecipesForTier(tier)) {
+    for (const id of r.ingredients || []) {
+      if (!BASE_INGREDIENTS.has(id)) needed.add(id);
+    }
+  }
+  return SHELF_MATERIAL_KIND_ORDER.filter((k) => needed.has(k));
+}
+
+/** 当前档位可点的配方（额外料上限 + 珍珠解锁档） */
 export function getRecipesForDifficultyTier(tier = 0) {
-  const maxAddon = getMaxAddonForTier(tier);
-  return getCraftableRecipes().filter((r) => getRecipeAddonCount(r) <= maxAddon);
+  return getCraftableRecipes().filter((r) => isRecipeAllowedForTier(r, tier));
 }
 
 function shuffleInPlace(arr) {

@@ -147,14 +147,30 @@ export function getRecipeAddonCount(recipe) {
   return ings.filter((id) => !BASE_INGREDIENTS.has(id)).length;
 }
 
+/** 珍珠原料：第二次升档（tier≥2）才解锁（不跟第一次 +1 料一起出） */
+export const BABOO_MIN_TIER = 2;
+
+/**
+ * 某配方在当前难度档是否可用
+ * 规则：额外料种数 ≤ 档位；含珍珠的还要再等 BABOO_MIN_TIER
+ * @param {{ ingredients?: string[] }} recipe
+ * @param {number} [tier=3]
+ */
+export function isRecipeAllowedForTier(recipe, tier = 3) {
+  const t = Math.max(0, Math.min(3, tier | 0));
+  if (getRecipeAddonCount(recipe) > t) return false;
+  const ings = recipe?.ingredients || [];
+  if (ings.includes('baboo') && t < BABOO_MIN_TIER) return false;
+  return true;
+}
+
 /**
  * 按难度档过滤路径配方：未解锁的高阶饮品路线不算合法
- * tier 0 仅基底；1 允许 +1 料；2 允许 +2；3 全开
+ * tier 0 仅基底；1 允许 +1 料（不含珍珠）；2 允许 +2 且开放珍珠；3 全开
  * @param {number} [tier=3]
  */
 export function getPathRecipesForTier(tier = 3) {
-  const maxAddon = Math.max(0, Math.min(3, tier | 0));
-  return getPathRecipes().filter((r) => getRecipeAddonCount(r) <= maxAddon);
+  return getPathRecipes().filter((r) => isRecipeAllowedForTier(r, tier));
 }
 
 /** 配方使用的基底：water / milk / null */

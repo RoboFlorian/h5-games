@@ -85,6 +85,26 @@ export class StaticProp {
     return null;
   }
 
+  /**
+   * 货架动态摆放：可见时放到指定格，隐藏时清空点位
+   * @param {{ x: number, y: number, itemScale?: number }|null} slot
+   * @param {boolean} visible
+   */
+  setShelfSlot(slot, visible) {
+    this.visible = !!visible;
+    if (visible && slot) {
+      const scale = slot.itemScale ?? this.defaultScale;
+      this.positions = [{
+        id: `${this.configKey}_dyn`,
+        x: slot.x,
+        y: slot.y,
+        itemScale: scale,
+      }];
+    } else {
+      this.positions = [];
+    }
+  }
+
   draw(renderer) {
     if (this.suppressDraw) return;
     if (!this.visible) return;

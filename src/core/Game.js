@@ -420,6 +420,7 @@ export class Game {
       this._resetPlayScene();
       this.customers.setSpawnLocked(false);
       this.customers.clearAll();
+      this.playScene?.syncShelfForDifficulty?.(true);
       // 开局稍等一下再来第一位（略缩短，避免干等太久）
       this._spawnAt = performance.now() + randRange(500, 1000);
     } catch (err) {
@@ -496,8 +497,9 @@ export class Game {
     if (!this.isPlaying) return;
     if (ev.success) {
       this.stats.success += 1;
-      // 升档后重算托盘上已有杯子（未解锁料可能变为合法）
+      // 升档后重算托盘杯外观 + 货架原料
       this.playScene?.cupBrew?.resyncAllSlotVisuals?.();
+      this.playScene?.syncShelfForDifficulty?.();
       return;
     }
     this.stats.fail += 1;

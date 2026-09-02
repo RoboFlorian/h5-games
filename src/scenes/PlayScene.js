@@ -6,6 +6,19 @@ import { StaticProp } from '../systems/StaticProp.js';
 import { CupBrew } from '../systems/CupBrew.js';
 import { loadLayoutConfig } from '../config/LayoutConfig.js';
 import { loadImage, getCachedImage } from '../resources/AssetCache.js';
+import { getShelfMaterialKindsForTier } from '../systems/MaterialSpawnPolicy.js';
+
+/** 货架 8 格：左→右、上→下（罐子落点，对齐原托盘列） */
+const SHELF_JAR_SLOTS = [
+  { x: 52, y: 525 },
+  { x: 142, y: 525 },
+  { x: 232, y: 525 },
+  { x: 322, y: 525 },
+  { x: 52, y: 628 },
+  { x: 142, y: 628 },
+  { x: 232, y: 628 },
+  { x: 322, y: 628 },
+];
 /**
  * 上下分屏背景：上图 → 顾客层 → 下图（顾客在柜台后，杯子在柜台上）
  * @param {import('../core/Renderer.js').Renderer} renderer
@@ -155,6 +168,9 @@ export class PlayScene {
     });
     /** @type {object[]} 成品飞向顾客的提交动画 */
     this.deliverAnims = [];
+    /** 上次同步货架时的难度档；-1 表示未同步 */
+    this._shelfTier = -1;
+    this.syncShelfForDifficulty(true);
   }
 
   get isDragging() {
@@ -199,6 +215,8 @@ export class PlayScene {
     this.applyBackgroundFromConfig(cfg, {
       down: './assets/ui/bgdown.png',
     });
+    this._shelfTier = -1;
+    this.syncShelfForDifficulty(true);
   }
 
   drawBackground(renderer, options = {}) {
@@ -221,6 +239,40 @@ export class PlayScene {
     this.workAreas.resetPlay();
     this.cupBrew.resetPlay();
     this.deliverAnims = [];
+    this.syncShelfForDifficulty(true);
+  }
+
+  /**
+   * 按当前难度只显示需要的货架原料，并按左→右、上→下填入 8 格
+   * 水/牛奶始终在柜台，不占货架格
+   * @param {boolean} [force]
+   */
+  syncShelfForDifficulty(force = false) {
+    const tier = typeof this.cupBrew?._difficultyTier === 'function'
+      ? this.cupBrew._difficultyTier()
+      : 3;
+    if (!force && tier === this._shelfTier) return;
+    this._shelfTier = tier;
+
+    const kinds = getShelfMaterialKindsForTier(tier);
+
+    for (const [kind] of SHELF_MATERIALS) {
+      const prop = this.materialProps[kind];
+      if (!prop) continue;
+      const idx = kinds.indexOf(kind);
+      if (idx >= 0 && idx < SHELF_JAR_SLOTS.length) {
+        const slot = SHELF_JAR_SLOTS[idx];
+        prop.setShelfSlot({
+          x: slot.x,
+          y: slot.y,
+          itemScale: prop.defaultScale,
+        }, true);
+      } else {
+        prop.setShelfSlot(null, false);
+      }
+    }
+
+    if (this.game?.requestDraw) this.game.requestDraw();
   }
 
   tickGameplay(now = performance.now()) {
