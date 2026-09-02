@@ -278,10 +278,9 @@ export class PlayScene {
   tickGameplay(now = performance.now()) {
     let need = this.cupBrew.tick(now);
     if (this._tickDeliverAnims(now)) need = true;
-    // 选中箭头 / 未选杯指引 / 拖杯子 / 废品丢弃区呼吸光圈 → 持续重绘
+    // 选中箭头上下浮动 / 拖杯子 / 废品丢弃区呼吸光圈 → 持续重绘
     if (
       this.workAreas.selectedSlot >= 0
-      || this.workAreas.needsSelectHintRedraw(now)
       || this.workAreas.isDraggingCup
       || this.workAreas.hasFailCup()
     ) need = true;
@@ -443,7 +442,6 @@ export class PlayScene {
   }
 
   onPointerDown(pos, redraw, _pointerId = 0) {
-    this.workAreas.notePointerActivity();
     if (this.cupBrew.isBusy) {
       return { handled: true, delivered: false };
     }

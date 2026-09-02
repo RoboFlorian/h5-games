@@ -11,8 +11,6 @@ const DISCARD_TRASH_SPRITE = './assets/item/trash.png';
 const DISCARD_TRASH_HEIGHT_RATIO = 0.72;
 /** 拖动超过该像素才算真正拖拽（否则当点选） */
 const DRAG_THRESHOLD = 10;
-/** 有杯但未选中，且玩家 10s 未点屏幕 → 显示选杯指引箭头 */
-const SELECT_HINT_DELAY_MS = 10000;
 
 /** 上方展示位左 / 中 / 右，优先对齐 wood 托盘 */
 const WOOD_SLOT_IDS = ['woodL', 'woodC', 'woodR'];
@@ -59,8 +57,6 @@ export class WorkAreas {
     this.slotVisual = ['empty', 'empty', 'empty'];
     /** 当前选中的托盘杯下标，-1 表示未选中（加料只作用于选中杯） */
     this.selectedSlot = -1;
-    /** 最近一次点到屏幕的时刻（选杯指引按「无操作」计时） */
-    this._lastPointerAt = null;
     /** 拖拽中的托盘杯：按下后可能进入拖动，松手落到 discardArea 则删除 */
     this.dragSlot = -1;
     this.dragActive = false;
@@ -128,7 +124,6 @@ export class WorkAreas {
     this.slotVisual = ['empty', 'empty', 'empty'];
     this.deliveringSlots = [false, false, false];
     this.selectedSlot = -1;
-    this._lastPointerAt = null;
     this.clearDrag();
     if (this.onCupRemoved) {
       for (let i = 0; i < 3; i++) this.onCupRemoved(i);
@@ -297,50 +292,8 @@ export class WorkAreas {
       && !this.deliveringSlots[slotIndex];
   }
 
-  hasSelectableCup() {
-    return this.placedSlots.some((_, i) => this.isSlotSelectable(i));
-  }
-
   hasValidSelection() {
     return this.isSlotSelectable(this.selectedSlot);
-  }
-
-  /**
-   * 任意点到屏幕时调用：重置选杯指引的无操作计时
-   * @param {number} [now]
-   */
-  notePointerActivity(now = performance.now()) {
-    this._lastPointerAt = now;
-  }
-
-  /**
-   * 有杯未选中时需要持续重绘（无操作计时到点出箭头 + 箭头动画）
-   * @param {number} [now]
-   */
-  needsSelectHintRedraw(now = performance.now()) {
-    if (!this.hasSelectableCup() || this.hasValidSelection() || this.dragSlot >= 0) {
-      return false;
-    }
-    if (this._lastPointerAt == null) this._lastPointerAt = now;
-    return true;
-  }
-
-  /** 玩家超过一段时间没点屏幕，且有杯未选中 → 显示选杯指引 */
-  shouldShowSelectHint(now = performance.now()) {
-    if (!this.needsSelectHintRedraw(now)) return false;
-    return (now - this._lastPointerAt) >= SELECT_HINT_DELAY_MS;
-  }
-
-  /**
-   * 指引箭头指向哪一杯：有急客优先对侧托盘，否则左→中→右第一杯
-   * @returns {number}
-   */
-  getSelectHintSlot() {
-    const preferred = typeof this.getPreferredSelectSlot === 'function'
-      ? (this.getPreferredSelectSlot() | 0)
-      : -1;
-    if (this.isSlotSelectable(preferred)) return preferred;
-    return this.placedSlots.findIndex((_, i) => this.isSlotSelectable(i));
   }
 
   /**
@@ -553,8 +506,6 @@ export class WorkAreas {
   drawPlacedCups(renderer) {
     const ctx = renderer.ctx;
     const now = performance.now();
-    const showHint = this.shouldShowSelectHint(now);
-    const hintSlot = showHint ? this.getSelectHintSlot() : -1;
 
     for (let i = 0; i < this.placedSlots.length; i++) {
       if (!this.placedSlots[i] || this.deliveringSlots[i]) continue;
@@ -573,7 +524,6 @@ export class WorkAreas {
         });
       }
       const selected = this.selectedSlot === i && !dragging;
-      const hinted = !selected && !dragging && i === hintSlot;
       if (selected) {
         drawSpriteWithEdgeHighlight(ctx, cup.img, cup.x, cup.y, cup.w, cup.h, {
           color: '#ffffff',
@@ -581,13 +531,6 @@ export class WorkAreas {
           shadow: false,
         });
         drawSelectedCupArrow(ctx, cup.x + cup.w / 2, cup.y, now);
-      } else if (hinted) {
-        drawSpriteWithEdgeHighlight(ctx, cup.img, cup.x, cup.y, cup.w, cup.h, {
-          color: '#f1c40f',
-          thickness: 2.5,
-          shadow: false,
-        });
-        drawSelectHintArrow(ctx, cup.x + cup.w / 2, cup.y, now);
       } else {
         ctx.drawImage(cup.img, cup.x, cup.y, cup.w, cup.h);
       }
@@ -639,42 +582,6 @@ function drawSelectedCupArrow(ctx, cx, cupTopY, now) {
   ctx.closePath();
   ctx.fill();
   ctx.stroke();
-  ctx.restore();
-}
-
-/** 未选中超时指引：更大跳动 + 透明度呼吸，黄色箭头，上方写「点击」 */
-function drawSelectHintArrow(ctx, cx, cupTopY, now) {
-  const t = now / 1000;
-  const bob = Math.sin(t * Math.PI * 2 * 2.4) * 7;
-  const pulse = 0.55 + 0.45 * (0.5 + 0.5 * Math.sin(t * Math.PI * 2 * 1.6));
-  const scale = 1.05 + 0.12 * (0.5 + 0.5 * Math.sin(t * Math.PI * 2 * 2.4));
-  const y = cupTopY - 22 + bob;
-  ctx.save();
-  ctx.globalAlpha = pulse;
-  ctx.translate(cx, y + 10);
-  ctx.scale(scale, scale);
-  ctx.translate(-cx, -(y + 10));
-
-  ctx.fillStyle = '#f1c40f';
-  ctx.strokeStyle = 'rgba(0,0,0,0.45)';
-  ctx.lineWidth = 1.8;
-  ctx.beginPath();
-  ctx.moveTo(cx, y + 20);
-  ctx.lineTo(cx - 14, y);
-  ctx.lineTo(cx + 14, y);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
-
-  ctx.font = 'bold 16px "Microsoft YaHei","PingFang SC",sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'bottom';
-  ctx.lineWidth = 3;
-  ctx.strokeStyle = 'rgba(0,0,0,0.55)';
-  ctx.strokeText('点击', cx, y - 4);
-  ctx.fillStyle = '#ffffff';
-  ctx.fillText('点击', cx, y - 4);
-
   ctx.restore();
 }
 
