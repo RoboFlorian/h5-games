@@ -13,6 +13,8 @@ const DISCARD_TRASH_HEIGHT_RATIO = 0.72;
 const DISCARD_TRASH_GAP = 10;
 /** 拖动超过该像素才算真正拖拽（否则当点选） */
 const DRAG_THRESHOLD = 10;
+/** 有杯但未选中超过此时长 → 显示选杯指引箭头 */
+const SELECT_HINT_DELAY_MS = 5000;
 
 /** 上方展示位左 / 中 / 右，优先对齐 wood 托盘 */
 const WOOD_SLOT_IDS = ['woodL', 'woodC', 'woodR'];
@@ -59,6 +61,8 @@ export class WorkAreas {
     this.slotVisual = ['empty', 'empty', 'empty'];
     /** 当前选中的托盘杯下标，-1 表示未选中（加料只作用于选中杯） */
     this.selectedSlot = -1;
+    /** 进入「有杯未选中」状态的时刻；null 表示当前不处于该状态 */
+    this._noSelectSince = null;
     /** 拖拽中的托盘杯：按下后可能进入拖动，松手落到 discardArea 则删除 */
     this.dragSlot = -1;
     this.dragActive = false;
@@ -126,6 +130,7 @@ export class WorkAreas {
     this.slotVisual = ['empty', 'empty', 'empty'];
     this.deliveringSlots = [false, false, false];
     this.selectedSlot = -1;
+    this._noSelectSince = null;
     this.clearDrag();
     if (this.onCupRemoved) {
       for (let i = 0; i < 3; i++) this.onCupRemoved(i);
@@ -286,31 +291,73 @@ export class WorkAreas {
     this.selectedSlot = -1;
   }
 
-  /** 有杯子时保证至少一个被选中（优先保留当前选中） */
+  /** 该格是否可被选中（有杯且未在飞交） */
+  isSlotSelectable(slotIndex) {
+    return slotIndex >= 0
+      && slotIndex <= 2
+      && !!this.placedSlots[slotIndex]
+      && !this.deliveringSlots[slotIndex];
+  }
+
+  hasSelectableCup() {
+    return this.placedSlots.some((_, i) => this.isSlotSelectable(i));
+  }
+
+  hasValidSelection() {
+    return this.isSlotSelectable(this.selectedSlot);
+  }
+
+  /**
+   * 同步「未选中计时」；有杯未选中时需要持续重绘（到点出箭头 + 箭头动画）
+   * @param {number} [now]
+   */
+  needsSelectHintRedraw(now = performance.now()) {
+    if (!this.hasSelectableCup() || this.hasValidSelection() || this.dragSlot >= 0) {
+      this._noSelectSince = null;
+      return false;
+    }
+    if (this._noSelectSince == null) this._noSelectSince = now;
+    return true;
+  }
+
+  /** 是否已超过等待、应显示选杯指引 */
+  shouldShowSelectHint(now = performance.now()) {
+    if (!this.needsSelectHintRedraw(now)) return false;
+    return (now - this._noSelectSince) >= SELECT_HINT_DELAY_MS;
+  }
+
+  /**
+   * 指引箭头指向哪一杯：有急客优先对侧托盘，否则左→中→右第一杯
+   * @returns {number}
+   */
+  getSelectHintSlot() {
+    const preferred = typeof this.getPreferredSelectSlot === 'function'
+      ? (this.getPreferredSelectSlot() | 0)
+      : -1;
+    if (this.isSlotSelectable(preferred)) return preferred;
+    return this.placedSlots.findIndex((_, i) => this.isSlotSelectable(i));
+  }
+
+  /**
+   * 当前选中失效时尝试重选：
+   * - 有可自动匹配的客人（多订单）→ 切到耐心最紧那位对应托盘
+   * - 否则不选中任何杯子，留给玩家自己点
+   */
   ensureSelection() {
-    if (
-      this.selectedSlot >= 0
-      && this.placedSlots[this.selectedSlot]
-      && !this.deliveringSlots[this.selectedSlot]
-    ) return;
+    if (this.hasValidSelection()) return;
 
     // 有客人时：优先切到耐心最紧（快截止）的顾客对应托盘格；玩家仍可再手动改选
     const preferred = typeof this.getPreferredSelectSlot === 'function'
       ? (this.getPreferredSelectSlot() | 0)
       : -1;
-    if (
-      preferred >= 0
-      && preferred <= 2
-      && this.placedSlots[preferred]
-      && !this.deliveringSlots[preferred]
-    ) {
+    if (this.isSlotSelectable(preferred)) {
       this.selectedSlot = preferred;
+      this._noSelectSince = null;
       return;
     }
 
-    // 无客人 / 对侧无杯：按 左→中→右 顺序
-    const next = this.placedSlots.findIndex((id, i) => id != null && !this.deliveringSlots[i]);
-    this.selectedSlot = next;
+    // 不满足自动匹配：不选中
+    this.selectedSlot = -1;
   }
 
   clearDrag() {
@@ -338,9 +385,10 @@ export class WorkAreas {
       return;
     }
     this.selectedSlot = slotIndex;
+    this._noSelectSince = null;
   }
 
-  /** 移除托盘某一杯；若还有杯子则自动选中另一杯 */
+  /** 移除托盘某一杯；选中失效时按 ensureSelection 规则顺延或清空 */
   removeSlot(slotIndex) {
     if (slotIndex < 0 || slotIndex > 2) return;
     this.placedSlots[slotIndex] = null;
@@ -436,7 +484,7 @@ export class WorkAreas {
   }
 
   /**
-   * 放置空杯到第一个空展示位；已有选中杯时不改选中
+   * 放置空杯到第一个空展示位；不自动选中（玩家自己点要做哪一杯）
    * @returns {true|'full'|false}
    */
   placeEmptyCup() {
@@ -445,12 +493,6 @@ export class WorkAreas {
     if (empty < 0) return 'full';
     this.placedSlots[empty] = true;
     this.slotVisual[empty] = 'empty';
-    // 已有选中杯则保持；没有才选中新放的这杯
-    const keep =
-      this.selectedSlot >= 0
-      && this.placedSlots[this.selectedSlot]
-      && !this.deliveringSlots[this.selectedSlot];
-    if (!keep) this.selectSlot(empty);
     return true;
   }
 
@@ -508,6 +550,9 @@ export class WorkAreas {
   drawPlacedCups(renderer) {
     const ctx = renderer.ctx;
     const now = performance.now();
+    const showHint = this.shouldShowSelectHint(now);
+    const hintSlot = showHint ? this.getSelectHintSlot() : -1;
+
     for (let i = 0; i < this.placedSlots.length; i++) {
       if (!this.placedSlots[i] || this.deliveringSlots[i]) continue;
       const cup = this.getPlacedCupScreen(i);
@@ -525,6 +570,7 @@ export class WorkAreas {
         });
       }
       const selected = this.selectedSlot === i && !dragging;
+      const hinted = !selected && !dragging && i === hintSlot;
       if (selected) {
         drawSpriteWithEdgeHighlight(ctx, cup.img, cup.x, cup.y, cup.w, cup.h, {
           color: '#ffffff',
@@ -532,6 +578,13 @@ export class WorkAreas {
           shadow: false,
         });
         drawSelectedCupArrow(ctx, cup.x + cup.w / 2, cup.y, now);
+      } else if (hinted) {
+        drawSpriteWithEdgeHighlight(ctx, cup.img, cup.x, cup.y, cup.w, cup.h, {
+          color: '#f1c40f',
+          thickness: 2.5,
+          shadow: false,
+        });
+        drawSelectHintArrow(ctx, cup.x + cup.w / 2, cup.y, now);
       } else {
         ctx.drawImage(cup.img, cup.x, cup.y, cup.w, cup.h);
       }
@@ -583,6 +636,42 @@ function drawSelectedCupArrow(ctx, cx, cupTopY, now) {
   ctx.closePath();
   ctx.fill();
   ctx.stroke();
+  ctx.restore();
+}
+
+/** 未选中超时指引：更大跳动 + 透明度呼吸，黄色箭头，上方写「点击」 */
+function drawSelectHintArrow(ctx, cx, cupTopY, now) {
+  const t = now / 1000;
+  const bob = Math.sin(t * Math.PI * 2 * 2.4) * 7;
+  const pulse = 0.55 + 0.45 * (0.5 + 0.5 * Math.sin(t * Math.PI * 2 * 1.6));
+  const scale = 1.05 + 0.12 * (0.5 + 0.5 * Math.sin(t * Math.PI * 2 * 2.4));
+  const y = cupTopY - 22 + bob;
+  ctx.save();
+  ctx.globalAlpha = pulse;
+  ctx.translate(cx, y + 10);
+  ctx.scale(scale, scale);
+  ctx.translate(-cx, -(y + 10));
+
+  ctx.fillStyle = '#f1c40f';
+  ctx.strokeStyle = 'rgba(0,0,0,0.45)';
+  ctx.lineWidth = 1.8;
+  ctx.beginPath();
+  ctx.moveTo(cx, y + 20);
+  ctx.lineTo(cx - 14, y);
+  ctx.lineTo(cx + 14, y);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.font = 'bold 16px "Microsoft YaHei","PingFang SC",sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'bottom';
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = 'rgba(0,0,0,0.55)';
+  ctx.strokeText('点击', cx, y - 4);
+  ctx.fillStyle = '#ffffff';
+  ctx.fillText('点击', cx, y - 4);
+
   ctx.restore();
 }
 

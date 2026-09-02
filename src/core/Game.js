@@ -73,7 +73,7 @@ export class Game {
     this.playSceneA.cupBrew.onSlotBrewFail = (slotIndex, failed) => {
       this.customers.setBrewFailAtSlot(slotIndex, failed);
     };
-    // 提交/移除杯子后重选：有客人则优先切到快截止的顾客对应格
+    // 提交/移除后自动顺延目标：有客人且对应托盘有杯 → 切到快截止的那位；否则不选中
     this.playSceneA.workAreas.getPreferredSelectSlot = () => {
       const wa = this.playScene?.workAreas;
       if (!wa) return -1;

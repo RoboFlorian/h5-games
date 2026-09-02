@@ -278,9 +278,10 @@ export class PlayScene {
   tickGameplay(now = performance.now()) {
     let need = this.cupBrew.tick(now);
     if (this._tickDeliverAnims(now)) need = true;
-    // 选中箭头上下浮动 / 拖杯子 / 废品丢弃区呼吸光圈 → 持续重绘
+    // 选中箭头 / 未选杯指引 / 拖杯子 / 废品丢弃区呼吸光圈 → 持续重绘
     if (
       this.workAreas.selectedSlot >= 0
+      || this.workAreas.needsSelectHintRedraw(now)
       || this.workAreas.isDraggingCup
       || this.workAreas.hasFailCup()
     ) need = true;
@@ -478,7 +479,7 @@ export class PlayScene {
       return { handled: true, delivered: false };
     }
 
-    // 点空白处：不取消选中（有杯就始终保持选中，只能切换）
+    // 点空白处：保持当前选中不变（取消选中靠提交后无匹配顺延 / 玩家另选）
     return { handled: true, delivered: false };
   }
 
