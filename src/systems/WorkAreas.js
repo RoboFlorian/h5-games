@@ -11,8 +11,8 @@ const DISCARD_TRASH_SPRITE = './assets/item/trash.png';
 const DISCARD_TRASH_HEIGHT_RATIO = 0.72;
 /** 拖动超过该像素才算真正拖拽（否则当点选） */
 const DRAG_THRESHOLD = 10;
-/** 有杯但未选中超过此时长 → 显示选杯指引箭头 */
-const SELECT_HINT_DELAY_MS = 5000;
+/** 有杯但未选中，且玩家 10s 未点屏幕 → 显示选杯指引箭头 */
+const SELECT_HINT_DELAY_MS = 10000;
 
 /** 上方展示位左 / 中 / 右，优先对齐 wood 托盘 */
 const WOOD_SLOT_IDS = ['woodL', 'woodC', 'woodR'];
@@ -59,8 +59,8 @@ export class WorkAreas {
     this.slotVisual = ['empty', 'empty', 'empty'];
     /** 当前选中的托盘杯下标，-1 表示未选中（加料只作用于选中杯） */
     this.selectedSlot = -1;
-    /** 进入「有杯未选中」状态的时刻；null 表示当前不处于该状态 */
-    this._noSelectSince = null;
+    /** 最近一次点到屏幕的时刻（选杯指引按「无操作」计时） */
+    this._lastPointerAt = null;
     /** 拖拽中的托盘杯：按下后可能进入拖动，松手落到 discardArea 则删除 */
     this.dragSlot = -1;
     this.dragActive = false;
@@ -128,7 +128,7 @@ export class WorkAreas {
     this.slotVisual = ['empty', 'empty', 'empty'];
     this.deliveringSlots = [false, false, false];
     this.selectedSlot = -1;
-    this._noSelectSince = null;
+    this._lastPointerAt = null;
     this.clearDrag();
     if (this.onCupRemoved) {
       for (let i = 0; i < 3; i++) this.onCupRemoved(i);
@@ -306,22 +306,29 @@ export class WorkAreas {
   }
 
   /**
-   * 同步「未选中计时」；有杯未选中时需要持续重绘（到点出箭头 + 箭头动画）
+   * 任意点到屏幕时调用：重置选杯指引的无操作计时
+   * @param {number} [now]
+   */
+  notePointerActivity(now = performance.now()) {
+    this._lastPointerAt = now;
+  }
+
+  /**
+   * 有杯未选中时需要持续重绘（无操作计时到点出箭头 + 箭头动画）
    * @param {number} [now]
    */
   needsSelectHintRedraw(now = performance.now()) {
     if (!this.hasSelectableCup() || this.hasValidSelection() || this.dragSlot >= 0) {
-      this._noSelectSince = null;
       return false;
     }
-    if (this._noSelectSince == null) this._noSelectSince = now;
+    if (this._lastPointerAt == null) this._lastPointerAt = now;
     return true;
   }
 
-  /** 是否已超过等待、应显示选杯指引 */
+  /** 玩家超过一段时间没点屏幕，且有杯未选中 → 显示选杯指引 */
   shouldShowSelectHint(now = performance.now()) {
     if (!this.needsSelectHintRedraw(now)) return false;
-    return (now - this._noSelectSince) >= SELECT_HINT_DELAY_MS;
+    return (now - this._lastPointerAt) >= SELECT_HINT_DELAY_MS;
   }
 
   /**
@@ -350,7 +357,6 @@ export class WorkAreas {
       : -1;
     if (this.isSlotSelectable(preferred)) {
       this.selectedSlot = preferred;
-      this._noSelectSince = null;
       return;
     }
 
@@ -383,7 +389,6 @@ export class WorkAreas {
       return;
     }
     this.selectedSlot = slotIndex;
-    this._noSelectSince = null;
   }
 
   /** 移除托盘某一杯；选中失效时按 ensureSelection 规则顺延或清空 */

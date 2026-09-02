@@ -443,6 +443,7 @@ export class PlayScene {
   }
 
   onPointerDown(pos, redraw, _pointerId = 0) {
+    this.workAreas.notePointerActivity();
     if (this.cupBrew.isBusy) {
       return { handled: true, delivered: false };
     }
