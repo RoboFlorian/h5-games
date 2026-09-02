@@ -6,6 +6,11 @@ import { drawSpriteContactShadow, prebakeSpriteContentBounds, spriteAt, spriteAt
 
 const DEFAULT_TRAY_CUP = trayCupSpriteUrl('empty');
 const DEFAULT_DISCARD_AREA = './assets/ui/area-mid.png';
+const DISCARD_TRASH_SPRITE = './assets/item/trash.png';
+/** 垃圾桶相对丢弃区高度的缩放 */
+const DISCARD_TRASH_HEIGHT_RATIO = 0.72;
+/** 垃圾桶右缘到丢弃区左缘的间距（设计像素） */
+const DISCARD_TRASH_GAP = 10;
 /** 拖动超过该像素才算真正拖拽（否则当点选） */
 const DRAG_THRESHOLD = 10;
 
@@ -142,6 +147,7 @@ export class WorkAreas {
     const urls = [
       this.woodSprite,
       this.discardArea?.sprite,
+      DISCARD_TRASH_SPRITE,
       ...Object.values(this.trayVisualSprites || {}),
       ...allTrayCupSpriteUrls(),
     ].filter(Boolean);
@@ -287,6 +293,22 @@ export class WorkAreas {
       && this.placedSlots[this.selectedSlot]
       && !this.deliveringSlots[this.selectedSlot]
     ) return;
+
+    // 有客人时：优先切到耐心最紧（快截止）的顾客对应托盘格；玩家仍可再手动改选
+    const preferred = typeof this.getPreferredSelectSlot === 'function'
+      ? (this.getPreferredSelectSlot() | 0)
+      : -1;
+    if (
+      preferred >= 0
+      && preferred <= 2
+      && this.placedSlots[preferred]
+      && !this.deliveringSlots[preferred]
+    ) {
+      this.selectedSlot = preferred;
+      return;
+    }
+
+    // 无客人 / 对侧无杯：按 左→中→右 顺序
     const next = this.placedSlots.findIndex((id, i) => id != null && !this.deliveringSlots[i]);
     this.selectedSlot = next;
   }
@@ -414,7 +436,7 @@ export class WorkAreas {
   }
 
   /**
-   * 放置空杯到第一个空展示位，并自动选中；托盘满返回 'full'
+   * 放置空杯到第一个空展示位；已有选中杯时不改选中
    * @returns {true|'full'|false}
    */
   placeEmptyCup() {
@@ -423,7 +445,12 @@ export class WorkAreas {
     if (empty < 0) return 'full';
     this.placedSlots[empty] = true;
     this.slotVisual[empty] = 'empty';
-    this.selectSlot(empty);
+    // 已有选中杯则保持；没有才选中新放的这杯
+    const keep =
+      this.selectedSlot >= 0
+      && this.placedSlots[this.selectedSlot]
+      && !this.deliveringSlots[this.selectedSlot];
+    if (!keep) this.selectSlot(empty);
     return true;
   }
 
@@ -469,10 +496,12 @@ export class WorkAreas {
   draw(renderer) {
     const item = this.getDiscardAreaScreen();
     if (!item?.img || !item.img.complete || item.img.naturalWidth <= 0) return;
+    // 先画 area / 垃圾桶，再画呼吸提示（提示要盖在 area 上层才看得见）
+    renderer.drawImage(item.img, item.x, item.y, item.w, item.h);
+    drawDiscardTrashBeside(renderer.ctx, item, this.images[DISCARD_TRASH_SPRITE]);
     if (this.hasFailCup()) {
       drawDiscardBreathPulse(renderer.ctx, item, performance.now());
     }
-    renderer.drawImage(item.img, item.x, item.y, item.w, item.h);
   }
 
   /** 上方展示位：同 Y、左 / 中 / 右不同 X，最多 3 杯 */
@@ -554,6 +583,25 @@ function drawSelectedCupArrow(ctx, cx, cupTopY, now) {
   ctx.closePath();
   ctx.fill();
   ctx.stroke();
+  ctx.restore();
+}
+
+/**
+ * 丢弃区左侧画垃圾桶贴图
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {{ x: number, y: number, w: number, h: number }} area
+ * @param {HTMLImageElement|null|undefined} icon
+ */
+function drawDiscardTrashBeside(ctx, area, icon) {
+  if (!icon || !icon.complete || icon.naturalWidth <= 0) return;
+  const targetH = area.h * DISCARD_TRASH_HEIGHT_RATIO;
+  const scale = targetH / icon.naturalHeight;
+  const tw = icon.naturalWidth * scale;
+  const th = icon.naturalHeight * scale;
+  const x = area.x - DISCARD_TRASH_GAP - tw;
+  const y = area.y + (area.h - th) * 0.5;
+  ctx.save();
+  ctx.drawImage(icon, x, y, tw, th);
   ctx.restore();
 }
 

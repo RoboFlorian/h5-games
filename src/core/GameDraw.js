@@ -110,7 +110,7 @@ export function drawGameFrame(game) {
   scene.drawGameplay(game.renderer);
 
   if (game.mode === 'play' && game.roundState === 'playing') {
-    drawRoundTimer(game);
+    drawHearts(game);
   }
 
   if (editing && game.editor) {
@@ -131,6 +131,11 @@ export function drawGameFrame(game) {
   } else {
     game._ensurePlayPointerBound();
   }
+
+  // 扣血闪红盖在最上层（图鉴打开时仍可见边缘提示）
+  if (game.mode === 'play' && game.roundState === 'playing') {
+    drawHurtFlash(game);
+  }
 }
 
 export function captureBookUnderlay(game) {
@@ -138,31 +143,101 @@ export function captureBookUnderlay(game) {
   game._bookUnderlayOk = true;
 }
 
-export function drawRoundTimer(game) {
+/** 与 Game.HURT_FLASH_MS 保持一致（避免循环 import） */
+const HURT_FLASH_MS = 520;
+
+/** 画一颗心（cx,cy 为中心） */
+function fillHeart(ctx, cx, cy, size, fill, stroke) {
+  const x = cx;
+  const y = cy - size * 0.15;
+  const top = size * 0.3;
+  ctx.beginPath();
+  ctx.moveTo(x, y + top);
+  ctx.bezierCurveTo(x, y, x - size / 2, y, x - size / 2, y + top);
+  ctx.bezierCurveTo(
+    x - size / 2, y + (size + top) / 2,
+    x, y + (size + size * 0.5) / 2,
+    x, y + size,
+  );
+  ctx.bezierCurveTo(
+    x, y + (size + size * 0.5) / 2,
+    x + size / 2, y + (size + top) / 2,
+    x + size / 2, y + top,
+  );
+  ctx.bezierCurveTo(x + size / 2, y, x, y, x, y + top);
+  ctx.closePath();
+  ctx.fillStyle = fill;
+  ctx.fill();
+  ctx.strokeStyle = stroke;
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+}
+
+/** 左上角三颗心：满心红，空心灰 */
+export function drawHearts(game) {
   const ctx = game.renderer.ctx;
-  const ms = game.roundRemainMs;
-  const totalSec = Math.ceil(ms / 1000);
-  const m = Math.floor(totalSec / 60);
-  const s = totalSec % 60;
-  const text = `${m}:${String(s).padStart(2, '0')}`;
-  const urgent = ms <= 30000;
+  const maxHp = 3;
+  const hp = Math.max(0, Math.min(maxHp, game.hp ?? maxHp));
+  const size = 20;
+  const gap = 10;
+  const startX = 20;
+  const cy = 20;
 
   ctx.save();
-  ctx.font = 'bold 22px sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  const cx = game.renderer.designWidth / 2;
-  const cy = 28;
-  const tw = ctx.measureText(text).width;
-  const bw = tw + 28;
-  const bh = 32;
-  ctx.fillStyle = 'rgba(0,0,0,0.55)';
-  ctx.strokeStyle = urgent ? '#ff5252' : '#ffe7a8';
-  ctx.lineWidth = 2;
-  ctx.fillRect(cx - bw / 2, cy - bh / 2, bw, bh);
-  ctx.strokeRect(cx - bw / 2, cy - bh / 2, bw, bh);
-  ctx.fillStyle = urgent ? '#ff8a80' : '#ffe7a8';
-  ctx.fillText(text, cx, cy + 1);
+  for (let i = 0; i < maxHp; i++) {
+    const cx = startX + i * (size + gap);
+    if (i < hp) {
+      fillHeart(ctx, cx, cy, size, '#e74c3c', '#8b1a1a');
+    } else {
+      fillHeart(ctx, cx, cy, size, 'rgba(40,20,20,0.35)', 'rgba(255,210,210,0.7)');
+    }
+  }
+  ctx.restore();
+}
+
+/** 扣血时屏幕四边红色渐变闪一下 */
+export function drawHurtFlash(game) {
+  const t0 = game._hurtFlashT0;
+  if (!t0) return;
+  const elapsed = performance.now() - t0;
+  if (elapsed < 0 || elapsed >= HURT_FLASH_MS) return;
+
+  const t = elapsed / HURT_FLASH_MS;
+  const pulse = Math.sin(Math.min(1, t * 1.15) * Math.PI);
+  const alpha = Math.max(0, (1 - t) * 0.72 * (0.55 + 0.45 * pulse));
+  if (alpha < 0.01) return;
+
+  const ctx = game.renderer.ctx;
+  const W = game.renderer.designWidth;
+  const H = game.renderer.designHeight;
+  const edge = Math.max(42, Math.min(W, H) * 0.14);
+  const col0 = `rgba(210, 24, 48, ${alpha})`;
+  const col1 = 'rgba(210, 24, 48, 0)';
+
+  ctx.save();
+  let g = ctx.createLinearGradient(0, 0, 0, edge);
+  g.addColorStop(0, col0);
+  g.addColorStop(1, col1);
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, W, edge);
+
+  g = ctx.createLinearGradient(0, H, 0, H - edge);
+  g.addColorStop(0, col0);
+  g.addColorStop(1, col1);
+  ctx.fillStyle = g;
+  ctx.fillRect(0, H - edge, W, edge);
+
+  g = ctx.createLinearGradient(0, 0, edge, 0);
+  g.addColorStop(0, col0);
+  g.addColorStop(1, col1);
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, edge, H);
+
+  g = ctx.createLinearGradient(W, 0, W - edge, 0);
+  g.addColorStop(0, col0);
+  g.addColorStop(1, col1);
+  ctx.fillStyle = g;
+  ctx.fillRect(W - edge, 0, edge, H);
   ctx.restore();
 }
 
@@ -171,7 +246,8 @@ export function drawEditButton(game) {
   const btnW = 44;
   const btnH = 26;
   const bx = 6;
-  const by = 6;
+  // 避让左上角血心
+  const by = (game.mode === 'play' && game.roundState === 'playing') ? 44 : 6;
 
   ctx.fillStyle = 'rgba(0,0,0,0.55)';
   ctx.fillRect(bx, by, btnW, btnH);

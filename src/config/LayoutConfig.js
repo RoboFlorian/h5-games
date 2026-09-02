@@ -1,5 +1,5 @@
 // 布局配置：模式 A 存储与导出
-const VERSION = 97;
+const VERSION = 99;
 
 /** 货架原料罐（与 tea / sugar 相同交互） */
 export const SHELF_PROP_KEYS = [
@@ -64,7 +64,7 @@ export const DEFAULTS_A = {
       { id: 'woodR', x: 320, y: 358, itemScale: 0.275 },
     ],
   },
-  /** 墙上黑板：落在操作区顶部绿墙带内（默认隐藏，visible:true 可显示） */
+  /** 墙上黑板：默认隐藏（配方只在右上角 ? 图鉴里） */
   blackboardProp: {
     sprite: './assets/item/blackboard.png',
     visible: false,
@@ -740,6 +740,14 @@ export function normalizeLayoutA(cfg) {
   if ((out._version ?? 0) < 97) {
     if (!out.shelfTrayProp) out.shelfTrayProp = JSON.parse(JSON.stringify(DEFAULTS_A.shelfTrayProp));
     else out.shelfTrayProp.visible = false;
+  }
+  // v98：显示右侧黑板，并按当前配方画菜单
+  if ((out._version ?? 0) < 98) {
+    out.blackboardProp = JSON.parse(JSON.stringify(DEFAULTS_A.blackboardProp));
+  }
+  // v99：再次隐藏黑板（配方仅保留右上角 ? 图鉴）
+  if ((out._version ?? 0) < 99) {
+    out.blackboardProp = JSON.parse(JSON.stringify(DEFAULTS_A.blackboardProp));
   }
   out._version = VERSION;
   return ensureBottleProp(ensureShelfTrayProp(ensureBlackboardProp(ensureCounterProps(ensureShelfProps(ensureTeaProp(ensureWaterProp(ensureWoodProp(ensureWorkAreas(ensureCustomers(out))))))))));

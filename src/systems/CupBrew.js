@@ -114,10 +114,11 @@ function spoutOffset(w, h, tilt, kind = 'water') {
 /**
  * 托盘杯外观：empty / fail / 成品 id
  * @param {ReturnType<typeof emptyCupState>} st
+ * @param {number} [difficultyTier]
  * @returns {string}
  */
-function resolveTrayCupVisual(st) {
-  return resolveTrayCupVisualId(st);
+function resolveTrayCupVisual(st, difficultyTier = 3) {
+  return resolveTrayCupVisualId(st, difficultyTier);
 }
 
 function waterPhaseAt(elapsed) {
@@ -160,6 +161,10 @@ export class CupBrew {
     this.hideWaterHome = false;
     /** 倒奶时牛奶原位隐藏 */
     this.hideMilkHome = false;
+    /** @type {(() => number)|null} 当前难度档 0～3 */
+    this.getDifficultyTier = typeof deps.getDifficultyTier === 'function'
+      ? deps.getDifficultyTier
+      : null;
     /** @type {((slotIndex: number, failed: boolean) => void)|null} 配错/扔掉回调 */
     this.onSlotBrewFail = null;
     this._loadFlyImages();
@@ -242,13 +247,20 @@ export class CupBrew {
     return this.materialProps?.[kind] || null;
   }
 
+  _difficultyTier() {
+    if (typeof this.getDifficultyTier === 'function') {
+      return this.getDifficultyTier() | 0;
+    }
+    return 3;
+  }
+
   _syncSlotVisual(slotIndex) {
     const st = this.cupState[slotIndex] || emptyCupState();
-    const visual = resolveTrayCupVisual(st);
+    const visual = resolveTrayCupVisual(st, this._difficultyTier());
     const prev = this.workAreas.slotVisual?.[slotIndex];
     this.workAreas.setSlotVisual(slotIndex, visual);
     if (visual === FAIL_CUP_VISUAL && prev !== FAIL_CUP_VISUAL) {
-      this._toast.show('失误啦，扔掉重来吧', this.onFrame, { y0: 520 });
+      this._toast.show('失误啦，拖到下方丢掉吧', this.onFrame, { y0: 520 });
       if (typeof this.onSlotBrewFail === 'function') {
         this.onSlotBrewFail(slotIndex, true);
       }
@@ -256,6 +268,14 @@ export class CupBrew {
       if (typeof this.onSlotBrewFail === 'function') {
         this.onSlotBrewFail(slotIndex, false);
       }
+    }
+  }
+
+  /** 难度升档后重算托盘杯外观（原先未解锁的料可能变为合法） */
+  resyncAllSlotVisuals() {
+    for (let i = 0; i < 3; i++) {
+      if (!this.workAreas.placedSlots[i]) continue;
+      this._syncSlotVisual(i);
     }
   }
 
@@ -682,7 +702,8 @@ export class CupBrew {
   getSlotDrinkId(slotIndex) {
     const st = this.cupState[slotIndex];
     if (!st) return null;
-    if (resolveTrayCupVisualId(st) === FAIL_CUP_VISUAL) return null;
-    return resolveDrinkFromCupState(st) || null;
+    const tier = this._difficultyTier();
+    if (resolveTrayCupVisualId(st, tier) === FAIL_CUP_VISUAL) return null;
+    return resolveDrinkFromCupState(st, tier) || null;
   }
 }

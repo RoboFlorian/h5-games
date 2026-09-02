@@ -52,6 +52,7 @@ export function workAreaUrls(layout) {
   const block = layout?.workAreas;
   if (block?.trayCupSprite) urls.push(block.trayCupSprite);
   if (block?.discardArea?.sprite) urls.push(block.discardArea.sprite);
+  urls.push('./assets/item/trash.png');
   for (const url of Object.values(block?.trayVisuals || {})) {
     if (url) urls.push(url);
   }

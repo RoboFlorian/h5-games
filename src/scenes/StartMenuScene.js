@@ -46,10 +46,8 @@ export class StartMenuScene {
 
     const btnW = 240;
     const btnH = 48;
-    const gap = 14;
     const bx = (W - btnW) / 2;
     const byStart = H * 0.40;
-    const byDebug = byStart + btnH + gap;
 
     ctx.globalAlpha = ready ? 1 : 0.38;
     ctx.fillStyle = 'rgba(255, 213, 74, 0.14)';
@@ -60,23 +58,15 @@ export class StartMenuScene {
     ctx.fillStyle = '#ffe7a8';
     ctx.font = 'bold 17px sans-serif';
     ctx.fillText('开始试玩', W / 2, byStart + btnH / 2 + 1);
-
-    ctx.fillStyle = 'rgba(125, 206, 160, 0.12)';
-    ctx.strokeStyle = '#7dcea0';
-    ctx.fillRect(bx, byDebug, btnW, btnH);
-    ctx.strokeRect(bx, byDebug, btnW, btnH);
-    ctx.fillStyle = '#b8f0d0';
-    ctx.fillText('调试游戏', W / 2, byDebug + btnH / 2 + 1);
     ctx.globalAlpha = 1;
 
     this.buttons = {
       startA: { x: bx, y: byStart, w: btnW, h: btnH, needsReady: true },
-      debug: { x: bx, y: byDebug, w: btnW, h: btnH, needsReady: true },
     };
 
     ctx.fillStyle = ready ? 'rgba(125, 206, 160, 0.9)' : 'rgba(245, 230, 200, 0.85)';
     ctx.font = '14px sans-serif';
-    const tipY = byDebug + btnH + 28;
+    const tipY = byStart + btnH + 28;
     if (!ready) {
       const total = Math.max(1, this.loadTotal);
       const pct = Math.min(100, Math.round((this.loadDone / total) * 100));
@@ -96,14 +86,12 @@ export class StartMenuScene {
     ctx.restore();
   }
 
-  /** @returns {'startA'|'debug'|null} */
+  /** @returns {'startA'|null} */
   hitTest(px, py) {
     if (!this.buttons || !this.assetsReady) return null;
-    for (const id of ['startA', 'debug']) {
-      const b = this.buttons[id];
-      if (b && px >= b.x && px <= b.x + b.w && py >= b.y && py <= b.y + b.h) {
-        return id;
-      }
+    const b = this.buttons.startA;
+    if (b && px >= b.x && px <= b.x + b.w && py >= b.y && py <= b.y + b.h) {
+      return 'startA';
     }
     return null;
   }

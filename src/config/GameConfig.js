@@ -141,6 +141,22 @@ export function getPathRecipes() {
   });
 }
 
+/** 配方额外原料数（不含水/牛奶基底） */
+export function getRecipeAddonCount(recipe) {
+  const ings = recipe?.ingredients || [];
+  return ings.filter((id) => !BASE_INGREDIENTS.has(id)).length;
+}
+
+/**
+ * 按难度档过滤路径配方：未解锁的高阶饮品路线不算合法
+ * tier 0 仅基底；1 允许 +1 料；2 允许 +2；3 全开
+ * @param {number} [tier=3]
+ */
+export function getPathRecipesForTier(tier = 3) {
+  const maxAddon = Math.max(0, Math.min(3, tier | 0));
+  return getPathRecipes().filter((r) => getRecipeAddonCount(r) <= maxAddon);
+}
+
 /** 配方使用的基底：water / milk / null */
 export function getRecipeBase(recipe) {
   const ings = recipe?.ingredients || [];
@@ -158,12 +174,13 @@ export function getCupIngredientIds(st) {
 /**
  * 杯内原料是否仍在某条配方路线上（集合是该配方的子集）
  * @param {Record<string, boolean>} st
+ * @param {number} [difficultyTier=3] 当前难度档，限制可用配方
  */
-export function isCupStateOnRecipePath(st) {
+export function isCupStateOnRecipePath(st, difficultyTier = 3) {
   const keys = getCupIngredientIds(st);
   if (!keys.length) return true;
   if (st.water && st.milk) return false;
-  return getPathRecipes().some((r) => {
+  return getPathRecipesForTier(difficultyTier).some((r) => {
     const ings = r.ingredients || [];
     return keys.every(id => ings.includes(id));
   });
@@ -174,15 +191,16 @@ export function isCupStateOnRecipePath(st) {
  * 规则：必须先有水或牛奶基底（且不能混）；配方基底须一致；原料种数最多优先
  * 注意：配错废品请用 isCupStateOnRecipePath / resolveTrayCupVisualId，本函数只匹配合法成品
  * @param {Record<string, boolean>} st
+ * @param {number} [difficultyTier=3]
  * @returns {string|null}
  */
-export function resolveDrinkFromCupState(st) {
+export function resolveDrinkFromCupState(st, difficultyTier = 3) {
   if (!st) return null;
-  if (!isCupStateOnRecipePath(st)) return null;
+  if (!isCupStateOnRecipePath(st, difficultyTier)) return null;
   const cupBase = st.water ? 'water' : (st.milk ? 'milk' : null);
   if (!cupBase) return null;
 
-  const list = getPathRecipes()
+  const list = getPathRecipesForTier(difficultyTier)
     .slice()
     .sort((a, b) => (b.ingredients?.length || 0) - (a.ingredients?.length || 0));
   for (const r of list) {
@@ -198,13 +216,14 @@ export function resolveDrinkFromCupState(st) {
 /**
  * 托盘杯外观 id：empty / fail / 成品 id
  * @param {Record<string, boolean>} st
+ * @param {number} [difficultyTier=3]
  * @returns {string}
  */
-export function resolveTrayCupVisualId(st) {
+export function resolveTrayCupVisualId(st, difficultyTier = 3) {
   const keys = getCupIngredientIds(st);
   if (!keys.length) return 'empty';
-  if (!isCupStateOnRecipePath(st)) return FAIL_CUP_VISUAL;
-  return resolveDrinkFromCupState(st) || 'empty';
+  if (!isCupStateOnRecipePath(st, difficultyTier)) return FAIL_CUP_VISUAL;
+  return resolveDrinkFromCupState(st, difficultyTier) || 'empty';
 }
 
 /** 托盘杯外观：empty / fail / 成品 id → assets/item 文件名 */

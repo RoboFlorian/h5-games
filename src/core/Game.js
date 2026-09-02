@@ -12,7 +12,14 @@ import { preloadModeA, preloadAllGameAssets } from '../resources/AssetManifest.j
 import { bindPlayPointer } from './PlayInput.js';
 import { drawGameFrame } from './GameDraw.js';
 import { FAIL_CUP_VISUAL } from '../config/GameConfig.js';
-const ROUND_MS = 3 * 60 * 1000;
+import { getDifficultyTier } from '../systems/MaterialSpawnPolicy.js';
+
+/** 开局生命（心） */
+export const MAX_HP = 3;
+/** 扣血边缘闪红时长 */
+export const HURT_FLASH_MS = 520;
+/** 心空后稍留闪红再进结算 */
+const GAME_OVER_DELAY_MS = 480;
 
 export class Game {
   constructor(canvas) {
@@ -36,6 +43,13 @@ export class Game {
     this.craftMode = 'A';
 
     this.customers.getMaterialStock = () => ({});
+    this.customers.getDifficultyTier = () => {
+      if (this.mode === 'play' && this.roundState === 'playing') {
+        return getDifficultyTier(this.stats?.success || 0);
+      }
+      // 编辑器演示 / 测试：不限制订单池
+      return 3;
+    };
     this.customers.getDesignWidth = () => this.renderer.designWidth;
     this.customers.getOffscreenMarginX = () => this.renderer.getOffscreenMarginX();
     this.customers.getSelectedCupState = () => {
@@ -59,6 +73,14 @@ export class Game {
     this.playSceneA.cupBrew.onSlotBrewFail = (slotIndex, failed) => {
       this.customers.setBrewFailAtSlot(slotIndex, failed);
     };
+    // 提交/移除杯子后重选：有客人则优先切到快截止的顾客对应格
+    this.playSceneA.workAreas.getPreferredSelectSlot = () => {
+      const wa = this.playScene?.workAreas;
+      if (!wa) return -1;
+      return this.customers.getMostUrgentSelectableTraySlot((slot) => (
+        !!wa.placedSlots[slot] && !wa.deliveringSlots[slot]
+      ));
+    };
 
     this.recipeBook = new RecipeBook(() => this.requestDraw());
     this._bookUnderlayCanvas = null;
@@ -73,17 +95,18 @@ export class Game {
 
     this.mode = 'menu'; // menu | play | test
     this.roundState = 'idle'; // idle | playing | ended（仅 play 模式）
-    this.roundRemainMs = ROUND_MS;
     this.roundT0 = 0;
     this._pauseTotal = 0;
     this._pauseStarted = 0;
     this.stats = { success: 0, fail: 0 };
+    this.hp = MAX_HP;
+    this._hurtFlashT0 = 0;
+    this._pendingGameOverAt = 0;
     this._spawnAt = 0;
     this._loopRaf = 0;
     this._craftPointerBound = false;
     this._playDirty = true;
     this._waitRedrawBucket = -1;
-    this._timerRedrawSec = -1;
     /** 菜单预载完成前禁止开局 */
     this.assetsReady = false;
     this._preloadPromise = null;
@@ -389,14 +412,16 @@ export class Game {
       this.roundT0 = performance.now();
       this._pauseTotal = 0;
       this._pauseStarted = 0;
-      this.roundRemainMs = ROUND_MS;
       this.stats = { success: 0, fail: 0 };
+      this.hp = MAX_HP;
+      this._hurtFlashT0 = 0;
+      this._pendingGameOverAt = 0;
       this._playDirty = true;
-      this._timerRedrawSec = -1;
       this._resetPlayScene();
       this.customers.setSpawnLocked(false);
       this.customers.clearAll();
-      this._spawnAt = performance.now() + randRange(500, 1400);
+      // 开局稍等一下再来第一位（略缩短，避免干等太久）
+      this._spawnAt = performance.now() + randRange(500, 1000);
     } catch (err) {
       console.error('[Game.startRound]', err);
       this.mode = 'play';
@@ -432,22 +457,30 @@ export class Game {
   endRound() {
     if (this.mode !== 'play' || this.roundState === 'ended') return;
     this.roundState = 'ended';
-    this.roundRemainMs = 0;
+    this._pendingGameOverAt = 0;
     this.customers.freezeAndClear();
     this._resetPlayScene();
     this.draw();
   }
 
   _scheduleSpawnAfterLeave(now) {
-    const at = nextSpawnAfterLeave(now, this.customers.getFreeSlotCount(), this._spawnAt);
+    const tier = this.customers._resolveDifficultyTier();
+    const at = nextSpawnAfterLeave(
+      now,
+      this.customers.getSpawnRoom(),
+      this._spawnAt,
+      tier,
+    );
     if (at != null) this._spawnAt = at;
   }
 
   _scheduleSpawnAfterAttempt(now, spawned) {
+    const tier = this.customers._resolveDifficultyTier();
     this._spawnAt = nextSpawnAfterAttempt(now, {
       spawned,
       occupied: this.customers.getOccupiedCount(),
-      free: this.customers.getFreeSlotCount(),
+      free: this.customers.getSpawnRoom(),
+      tier,
     });
   }
 
@@ -461,8 +494,25 @@ export class Game {
 
   _onOrderComplete(ev) {
     if (!this.isPlaying) return;
-    if (ev.success) this.stats.success += 1;
-    else this.stats.fail += 1;
+    if (ev.success) {
+      this.stats.success += 1;
+      // 升档后重算托盘上已有杯子（未解锁料可能变为合法）
+      this.playScene?.cupBrew?.resyncAllSlotVisuals?.();
+      return;
+    }
+    this.stats.fail += 1;
+    this._loseHeart();
+  }
+
+  /** 订单失败扣 1 心；屏幕边缘闪红；心空则结束本局 */
+  _loseHeart() {
+    if (this.hp <= 0) return;
+    this.hp = Math.max(0, this.hp - 1);
+    this._hurtFlashT0 = performance.now();
+    this._playDirty = true;
+    if (this.hp <= 0 && !this._pendingGameOverAt) {
+      this._pendingGameOverAt = performance.now() + GAME_OVER_DELAY_MS;
+    }
   }
 
   _ensureGameLoop() {
@@ -475,11 +525,8 @@ export class Game {
   }
 
   _needsPlayRedraw(now) {
-    const timerSec = Math.ceil(this.roundRemainMs / 1000);
-    if (timerSec !== this._timerRedrawSec) {
-      this._timerRedrawSec = timerSec;
-      return true;
-    }
+    if (this._hurtFlashT0 && now - this._hurtFlashT0 < HURT_FLASH_MS) return true;
+    if (this._pendingGameOverAt) return true;
     if (this.playScene.tickGameplay?.(now)) return true;
     for (const c of this.customers.customers) {
       if (
@@ -517,8 +564,7 @@ export class Game {
     }
 
     try {
-      this.roundRemainMs = Math.max(0, ROUND_MS - (now - this.roundT0 - this._pauseTotal));
-      if (this.roundRemainMs <= 0) {
+      if (this._pendingGameOverAt && now >= this._pendingGameOverAt) {
         this.endRound();
         return;
       }
@@ -545,35 +591,29 @@ export class Game {
 
   _tryMatchDeliveries() {
     if (!this.isPlaying) return;
-    if (!this.customers.getWaitingCustomers().length) return;
+    const waiting = this.customers.getWaitingCustomers();
+    if (!waiting.length) return;
 
-    // 自动提交：任意托盘成品 → 最早下单且需要该杯的顾客（不绑站位一对一）
+    // 一对一提交：顾客站位 ↔ 面前木托盘格；符合订单才飞交
     let matched = true;
     while (matched) {
       matched = false;
-      const stillWaiting = this.customers.getWaitingCustomers()
-        .slice()
-        .sort((a, b) => a.phaseT0 - b.phaseT0);
-
+      const stillWaiting = this.customers.getWaitingCustomers();
       for (const c of stillWaiting) {
+        const traySlot = c.slotIndex;
+        if (traySlot == null || traySlot < 0 || traySlot > 2) continue;
+        if (this.playScene.isSlotDelivering?.(traySlot)) continue;
+
+        const drinkId = this.playScene.getTrayDrinkId(traySlot);
+        if (!drinkId) continue;
+
         const items = c.order?.items || (c.order?.id ? [{ id: c.order.id, delivered: false }] : []);
         const active = items.find(item => item && !item.delivered);
-        if (!active?.id) continue;
-
-        let traySlot = -1;
-        for (let i = 0; i < 3; i++) {
-          if (this.playScene.isSlotDelivering?.(i)) continue;
-          if (this.playScene.getTrayDrinkId(i) === active.id) {
-            traySlot = i;
-            break;
-          }
-        }
-        if (traySlot < 0) continue;
+        if (!active || active.id !== drinkId) continue;
 
         const body = this.customers.getCustomerBodyRect(c);
         if (!body) continue;
 
-        const drinkId = active.id;
         const started = this.playScene.startDeliverFly({
           slotIndex: traySlot,
           drinkId,

@@ -1,6 +1,20 @@
-// 配方图鉴 UI：展示可合成配方列表
-import { MATERIALS, getItem, getCraftableRecipes, isDrinkEnabled, DRINKS } from '../config/GameConfig.js';
+// 配方图鉴 UI：展示可合成配方列表（始终跟 GameConfig 当前配方走）
+import {
+  MATERIALS,
+  getItem,
+  getCraftableRecipes,
+  isDrinkEnabled,
+  DRINKS,
+  formatRecipeIngredientNames,
+  BASE_INGREDIENTS,
+} from '../config/GameConfig.js';
 import { itemUrl, loadImage, getCachedImage } from './AssetCache.js';
+
+function recipeSortKey(recipe) {
+  const ings = recipe?.ingredients || [];
+  const addons = ings.filter((id) => !BASE_INGREDIENTS.has(id)).length;
+  return addons * 100 + ings.length;
+}
 
 export class RecipeBook {
   constructor(onChange) {
@@ -141,18 +155,12 @@ export class RecipeBook {
     });
   }
 
-  _notifyLoaded() {
-    // 多张图 onload 合并成一帧，避免连续全量重绘
-    this._requestRedraw();
-  }
-
   /** @returns {'help'|'close'|'panel'|null} */
   hitTest(x, y, helpBtnRect) {
     if (helpBtnRect && this._inRect(x, y, helpBtnRect)) return 'help';
     if (!this.open) return null;
     if (this._closeRect && this._inRect(x, y, this._closeRect)) return 'close';
     if (this._inRect(x, y, this._panel)) {
-      // 刚拖过列表时忽略点击，避免误关
       if (this._dragMoved) return 'panel';
       return 'panel';
     }
@@ -168,15 +176,16 @@ export class RecipeBook {
     const ctx = renderer.ctx;
     const W = renderer.designWidth;
     const H = renderer.designHeight;
-    const recipes = getCraftableRecipes();
+    const recipes = getCraftableRecipes()
+      .slice()
+      .sort((a, b) => recipeSortKey(a) - recipeSortKey(b));
     const p = this._panel;
 
     const headerH = 52;
     const listPad = 10;
-    // 略小于玩法区，保证图+字都落在每行卡片内
-    const rowH = 148;
-    const drawScaleMat = 0.18;
-    const drawScaleDrink = 0.28;
+    const rowH = 118;
+    const drawScaleMat = 0.15;
+    const drawScaleDrink = 0.22;
     const listTop = p.y + headerH;
     const listBottom = p.y + p.h - 14;
     const listH = listBottom - listTop;
@@ -196,14 +205,12 @@ export class RecipeBook {
     ctx.fill();
     ctx.stroke();
 
-    // 标题
     ctx.fillStyle = '#ffe7a8';
     ctx.font = 'bold 22px sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText('合成配方', p.x + p.w / 2, p.y + headerH / 2);
 
-    // 关闭
     const cx = p.x + p.w - 30;
     const cy = p.y + headerH / 2;
     this._closeRect = { x: cx - 16, y: cy - 16, w: 32, h: 32 };
@@ -220,7 +227,6 @@ export class RecipeBook {
     ctx.lineTo(cx - 6, cy + 6);
     ctx.stroke();
 
-    // 列表裁剪区
     ctx.save();
     ctx.beginPath();
     ctx.rect(this._listRect.x, this._listRect.y, this._listRect.w, this._listRect.h);
@@ -237,52 +243,62 @@ export class RecipeBook {
       const ings = recipe.ingredients || [];
       const result = getItem(recipe.result);
       const nameR = result?.name || recipe.name;
+      const formula = formatRecipeIngredientNames(recipe);
 
       const cardY = y;
-      const cardH = rowH - 10;
+      const cardH = rowH - 8;
       const cardX = p.x + listPad;
       const cardW = p.w - listPad * 2;
       ctx.fillStyle = 'rgba(255,255,255,0.07)';
       this._roundRect(ctx, cardX, cardY, cardW, cardH, 12);
       ctx.fill();
 
-      const iconY = cardY + 52;
-      const labelY = cardY + cardH - 16;
-      const resultX = cardX + cardW - 48;
-      const ingAreaLeft = cardX + 16;
-      const ingAreaRight = resultX - 36;
-      const n = Math.max(1, ings.length);
-      const step = n <= 1 ? 0 : (ingAreaRight - ingAreaLeft) / (n - 1);
+      // 左侧成品
+      const drinkX = cardX + 44;
+      const drinkY = cardY + cardH * 0.48;
+      this._drawItem(ctx, recipe.result, drinkX, drinkY, drawScaleMat, drawScaleDrink);
 
+      // 右侧：名称 + 配方文字 + 原料小图标
+      const textLeft = cardX + 88;
+      ctx.fillStyle = '#ffe7a8';
+      ctx.font = 'bold 16px sans-serif';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(nameR, textLeft, cardY + 22);
+
+      ctx.fillStyle = 'rgba(245,230,200,0.92)';
+      ctx.font = '12px sans-serif';
+      let formulaLine = formula || '';
+      const maxFormulaW = cardW - 100;
+      if (ctx.measureText(formulaLine).width > maxFormulaW) {
+        while (formulaLine.length > 1 && ctx.measureText(`${formulaLine}…`).width > maxFormulaW) {
+          formulaLine = formulaLine.slice(0, -1);
+        }
+        formulaLine = `${formulaLine}…`;
+      }
+      ctx.fillText(formulaLine, textLeft, cardY + 46);
+
+      const iconY = cardY + cardH - 28;
+      const iconAreaRight = cardX + cardW - 14;
+      const n = Math.max(1, ings.length);
+      const iconGap = Math.min(52, (iconAreaRight - textLeft) / n);
       for (let i = 0; i < ings.length; i++) {
         const id = ings[i];
-        const ix = n === 1 ? (ingAreaLeft + ingAreaRight) / 2 : ingAreaLeft + step * i;
+        const ix = textLeft + 18 + iconGap * i;
         this._drawItem(ctx, id, ix, iconY, drawScaleMat, drawScaleDrink);
-        this._drawLabel(ctx, getItem(id)?.name || id, ix, labelY, 56, '#f5e6c8', 'bold 11px sans-serif');
         if (i < ings.length - 1) {
-          const nx = n === 1 ? ix : ingAreaLeft + step * (i + 1);
           ctx.fillStyle = '#ffd54a';
-          ctx.font = 'bold 16px sans-serif';
+          ctx.font = 'bold 14px sans-serif';
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
-          ctx.fillText('+', (ix + nx) / 2, iconY);
+          ctx.fillText('+', ix + iconGap / 2, iconY);
         }
       }
-
-      ctx.fillStyle = '#ffd54a';
-      ctx.font = 'bold 20px sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText('→', resultX - 22, iconY);
-
-      this._drawItem(ctx, recipe.result, resultX, iconY, drawScaleMat, drawScaleDrink);
-      this._drawLabel(ctx, nameR, resultX, labelY, 72, '#ffe7a8', 'bold 12px sans-serif');
 
       y += rowH;
     }
     ctx.restore();
 
-    // 滚动条
     if (this._maxScroll > 0) {
       const trackX = p.x + p.w - 10;
       const trackY = listTop + 4;
@@ -321,11 +337,10 @@ export class RecipeBook {
     if (!img || !img.complete || img.naturalWidth <= 0) {
       ctx.fillStyle = 'rgba(255,213,74,0.25)';
       ctx.beginPath();
-      ctx.arc(cx, cy, 28, 0, Math.PI * 2);
+      ctx.arc(cx, cy, 22, 0, Math.PI * 2);
       ctx.fill();
       return;
     }
-    // 与游戏一致：按原图像素 × scale，保持宽高比，不用塞进小方框硬缩
     const scale = item?.kind === 'drink' ? scaleDrink : scaleMat;
     const w = img.naturalWidth * scale;
     const h = img.naturalHeight * scale;

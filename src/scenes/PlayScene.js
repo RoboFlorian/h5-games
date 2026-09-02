@@ -6,7 +6,6 @@ import { StaticProp } from '../systems/StaticProp.js';
 import { CupBrew } from '../systems/CupBrew.js';
 import { loadLayoutConfig } from '../config/LayoutConfig.js';
 import { loadImage, getCachedImage } from '../resources/AssetCache.js';
-
 /**
  * 上下分屏背景：上图 → 顾客层 → 下图（顾客在柜台后，杯子在柜台上）
  * @param {import('../core/Renderer.js').Renderer} renderer
@@ -96,13 +95,6 @@ export class PlayScene {
     const redraw = () => this.game.requestDraw();
     this.workAreas = new WorkAreas(redraw);
     this.woodProp = new WoodProp(redraw);
-    this.blackboardProp = new StaticProp(
-      'blackboardProp',
-      './assets/item/blackboard.png',
-      0.26,
-      redraw,
-      { withShadow: false },
-    );
     this.waterProp = new WaterProp(redraw);
     /** 柜台空杯：水壶左侧，点击往圆托盘放杯 */
     this.bottleProp = new StaticProp(
@@ -141,6 +133,12 @@ export class PlayScene {
       waterProp: this.waterProp,
       milkProp: this.milkProp,
       materialProps: this.materialProps,
+      getDifficultyTier: () => {
+        if (typeof this.game?.customers?.getDifficultyTier === 'function') {
+          return this.game.customers.getDifficultyTier();
+        }
+        return 3;
+      },
     });
     this.workAreas.onCupRemoved = (slotIndex) => this.cupBrew.clearSlot(slotIndex);
     Object.defineProperty(this.workAreas, 'lockCups', {
@@ -192,7 +190,6 @@ export class PlayScene {
   reloadFromConfig(cfg) {
     this.workAreas.reloadFromConfig(cfg);
     this.woodProp.reloadFromConfig(cfg);
-    this.blackboardProp.reloadFromConfig(cfg);
     this.waterProp.reloadFromConfig(cfg);
     this.bottleProp.reloadFromConfig(cfg);
     this.milkProp.reloadFromConfig(cfg);
@@ -212,7 +209,6 @@ export class PlayScene {
     this.ensureBackgroundAssets();
     this.workAreas._loadImages();
     this.woodProp._loadImage();
-    this.blackboardProp._loadImage();
     this.waterProp._loadImage();
     this.bottleProp._loadImage();
     this.milkProp._loadImage();
@@ -377,7 +373,6 @@ export class PlayScene {
   }
 
   drawGameplay(renderer) {
-    this.blackboardProp.draw(renderer);
     this.woodProp.draw(renderer);
     this.bottleProp.draw(renderer);
     this.milkProp.draw(renderer);

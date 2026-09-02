@@ -1,15 +1,24 @@
 // 原料开局/补货与点单偏好（中等难度）：
 // 有规划空间，偶尔紧缺；不保姆，也不纯看脸
-import { MATERIALS, getCraftableRecipes, getItem } from '../config/GameConfig.js';
+import { MATERIALS, getCraftableRecipes, getItem, BASE_INGREDIENTS } from '../config/GameConfig.js';
 
 /** 场上同款订单同时最多 2 个（不允许 3 个完全相同） */
 export const MAX_SAME_ORDER_ON_FIELD = 2;
 
-/** 前 N 位顾客只点 1 杯；之后才可能点 2 杯 */
+/** 前 N 位顾客只点 1 杯；之后才可能点 2 杯（且需难度档位允许） */
 export const SINGLE_ORDER_SPAWN_LIMIT = 6;
 
 /** 第 N+1 位起，点双杯的概率 */
 export const DUAL_ORDER_CHANCE = 0.5;
+
+/**
+ * 难度节点：完成成功订单数 → 升档
+ * 0: 仅基底（白水/牛奶），最多 1 客
+ * 1: +1 原料（茶/咖啡等），最多 2 客
+ * 2: +2 原料，最多 3 客
+ * 3: 全菜单（含拿铁星等），最多 3 客、刷得更快
+ */
+export const DIFFICULTY_SUCCESS_GATES = [10, 30, 50];
 
 /** 点单：约 65% 点桌上能做的，其余可能刁难 → 有压力但不绝望 */
 const CRAFTABLE_ORDER_BIAS = 0.65;
@@ -23,6 +32,54 @@ const HUB_MATERIALS = new Set(['water', 'milk']);
 const ORDER_PITY_CHANCE_BASE = 0.18;
 const ORDER_PITY_CHANCE_CAP = 0.28;
 const ORDER_PITY_PER_EXTRA_SHORT = 0.04;
+
+/** 成功订单数 → 难度档 0～3 */
+export function getDifficultyTier(successCount = 0) {
+  const n = Math.max(0, successCount | 0);
+  if (n >= DIFFICULTY_SUCCESS_GATES[2]) return 3;
+  if (n >= DIFFICULTY_SUCCESS_GATES[1]) return 2;
+  if (n >= DIFFICULTY_SUCCESS_GATES[0]) return 1;
+  return 0;
+}
+
+/** 配方额外原料数（不含水/牛奶基底） */
+export function getRecipeAddonCount(recipe) {
+  const ings = recipe?.ingredients || [];
+  return ings.filter((id) => !BASE_INGREDIENTS.has(id)).length;
+}
+
+/** 该档位允许的最大额外原料数 */
+export function getMaxAddonForTier(tier = 0) {
+  const t = Math.max(0, Math.min(3, tier | 0));
+  return t; // 0/1/2/3
+}
+
+/** 该档位场上最多同时几位顾客 */
+export function getMaxCustomersForTier(tier = 0) {
+  const t = Math.max(0, Math.min(3, tier | 0));
+  return [1, 2, 3, 3][t];
+}
+
+/**
+ * 刷怪间隔倍率（>1 更慢，<1 更快）
+ * 档位越高刷得越勤
+ */
+export function getSpawnDelayScaleForTier(tier = 0) {
+  const t = Math.max(0, Math.min(3, tier | 0));
+  // 开局档略缩短间隔，后面仍逐步加快
+  return [1.4, 1.15, 0.85, 0.58][t];
+}
+
+/** 双杯订单：第 3 档（完成 50 单）起才开放 */
+export function canDualOrderForTier(tier = 0) {
+  return (tier | 0) >= 3;
+}
+
+/** 当前档位可点的配方（按额外原料上限过滤） */
+export function getRecipesForDifficultyTier(tier = 0) {
+  const maxAddon = getMaxAddonForTier(tier);
+  return getCraftableRecipes().filter((r) => getRecipeAddonCount(r) <= maxAddon);
+}
 
 function shuffleInPlace(arr) {
   for (let i = arr.length - 1; i > 0; i--) {
@@ -275,12 +332,22 @@ export function markOrderItemDelivered(order, drinkId) {
 /**
  * 点单：优先桌上能做的成品（中等偏好）
  * @param {Record<string, number>} stockCounts
- * @param {{ orderCounts?: Record<string, number>, maxSameOrder?: number }} [options]
+ * @param {{ orderCounts?: Record<string, number>, maxSameOrder?: number, maxAddonCount?: number, difficultyTier?: number }} [options]
  * @returns {{ id: string, name: string } | null}
  */
 export function pickOrderFromStock(stockCounts = {}, options = {}) {
-  const list = getCraftableRecipes();
-  if (!list.length) return { id: 'tea', name: '茶' };
+  let list;
+  if (options.difficultyTier != null) {
+    list = getRecipesForDifficultyTier(options.difficultyTier);
+  } else if (options.maxAddonCount != null) {
+    list = getCraftableRecipes().filter((r) => getRecipeAddonCount(r) <= options.maxAddonCount);
+  } else {
+    list = getCraftableRecipes();
+  }
+  if (!list.length) {
+    list = getCraftableRecipes().filter((r) => getRecipeAddonCount(r) === 0);
+  }
+  if (!list.length) return { id: 'plain_water', name: '白水' };
 
   const orderCounts = options.orderCounts || {};
   const maxSame = options.maxSameOrder ?? MAX_SAME_ORDER_ON_FIELD;
@@ -295,11 +362,16 @@ export function pickOrderFromStock(stockCounts = {}, options = {}) {
  * 生成完整顾客订单（1～2 杯）
  * @param {Record<string, number>} stockCounts
  * @param {Record<string, number>} orderCounts
- * @param {{ allowDual?: boolean }} [options]
+ * @param {{ allowDual?: boolean, difficultyTier?: number, maxAddonCount?: number }} [options]
  * @returns {{ items: Array<{id:string,name:string,delivered:boolean}>, id: string, name: string } | null}
  */
 export function pickCustomerOrder(stockCounts = {}, orderCounts = {}, options = {}) {
-  const first = pickOrderFromStock(stockCounts, { orderCounts });
+  const tierOpts = {
+    orderCounts,
+    difficultyTier: options.difficultyTier,
+    maxAddonCount: options.maxAddonCount,
+  };
+  const first = pickOrderFromStock(stockCounts, tierOpts);
   if (!first) return null;
 
   const items = [{ id: first.id, name: first.name, delivered: false }];
@@ -309,7 +381,7 @@ export function pickCustomerOrder(stockCounts = {}, orderCounts = {}, options = 
       ...orderCounts,
       [first.id]: (orderCounts[first.id] || 0) + 1,
     };
-    const second = pickOrderFromStock(stockCounts, { orderCounts: nextCounts });
+    const second = pickOrderFromStock(stockCounts, { ...tierOpts, orderCounts: nextCounts });
     if (second) {
       items.push({ id: second.id, name: second.name, delivered: false });
     }

@@ -11,6 +11,9 @@ import {
   orderNeedsDrink,
   markOrderItemDelivered,
   isOrderComplete,
+  getMaxCustomersForTier,
+  getSpawnDelayScaleForTier,
+  canDualOrderForTier,
 } from './MaterialSpawnPolicy.js';
 
 // --- constants ---
@@ -60,17 +63,19 @@ function easeOutQuad(t) {
 }
 
 /** 订单气泡：有配方时左成品右原料；仅基底时收窄并居中成品 */
-const ORDER_BUBBLE_W = 108;
-const ORDER_BUBBLE_W_BASE = 72;
-const ORDER_BUBBLE_H = 86;
-const ORDER_BUBBLE_PAD_X = 8;
+const ORDER_BUBBLE_W = 126;
+const ORDER_BUBBLE_W_BASE = 86;
+const ORDER_BUBBLE_H = 112;
+const ORDER_BUBBLE_PAD_X = 7;
 const ORDER_BUBBLE_GAP = 6;
 const ORDER_BUBBLE_TAIL = 10;
 const ORDER_BUBBLE_INNER_GAP = 6;
-const ORDER_DRINK_MAX_W = 52;
-const ORDER_DRINK_MAX_H = 66;
-const ORDER_ADDON_SIZE = 26;
-const ORDER_ADDON_GAP = 4;
+const ORDER_DRINK_MAX_W = 64;
+const ORDER_DRINK_MAX_H = 72;
+const ORDER_ADDON_SIZE = 34;
+const ORDER_ADDON_GAP = 3;
+/** 左/右顾客气泡相对人物中心外移，避免三气泡贴边重叠 */
+const ORDER_BUBBLE_SIDE_OFFSET = 16;
 /** 人物右侧耐心条（在气泡外） */
 const PATIENCE_BAR_W = 7;
 const PATIENCE_BAR_H_RATIO = 0.48;
@@ -92,7 +97,7 @@ function getOrderBubbleSize(hasAddons = true) {
 
 /**
  * 气泡内布局：有原料 → 左成品右配方；无原料 → 成品居中
- * @returns {{ drinkCx: number, drinkCy: number, maxW: number, maxH: number, addonCx: number, addonTop: number, checkScale: number, hasAddons: boolean }}
+ * 成品图标下方预留商品名（原料不显示名称）
  */
 function getOrderDrinkLayout(cx, by, bh, hasAddons = true) {
   const { w: bw } = getOrderBubbleSize(hasAddons);
@@ -100,16 +105,22 @@ function getOrderDrinkLayout(cx, by, bh, hasAddons = true) {
   const contentLeft = bx + ORDER_BUBBLE_PAD_X;
   const contentRight = bx + bw - ORDER_BUBBLE_PAD_X;
   const contentW = contentRight - contentLeft;
-  const drinkCy = by + bh * 0.48;
+  const nameY = by + bh - 11;
+  const drinkBottom = nameY - 4;
+  const drinkTop = by + 8;
+  const drinkAreaH = Math.max(24, drinkBottom - drinkTop);
+  const drinkCy = drinkTop + drinkAreaH * 0.48;
 
   if (!hasAddons) {
     return {
       drinkCx: cx,
       drinkCy,
       maxW: Math.min(ORDER_DRINK_MAX_W + 6, contentW - 2),
-      maxH: Math.min(ORDER_DRINK_MAX_H, bh - 16),
+      maxH: Math.min(ORDER_DRINK_MAX_H, drinkAreaH),
+      nameY,
+      nameMaxW: contentW - 2,
       addonCx: cx,
-      addonTop: by + 10,
+      addonTop: by + 8,
       checkScale: 0.5,
       hasAddons: false,
     };
@@ -118,17 +129,32 @@ function getOrderDrinkLayout(cx, by, bh, hasAddons = true) {
   const split = contentLeft + contentW * 0.46;
   const drinkCx = (contentLeft + split) / 2;
   const addonCx = (split + contentRight) / 2 + 2;
-  const addonTop = by + 10;
+  const addonTop = by + 8;
   return {
     drinkCx,
     drinkCy,
     maxW: Math.min(ORDER_DRINK_MAX_W, split - contentLeft - 2),
-    maxH: Math.min(ORDER_DRINK_MAX_H, bh - 16),
+    maxH: Math.min(ORDER_DRINK_MAX_H, drinkAreaH),
+    nameY,
+    nameMaxW: Math.max(36, split - contentLeft - 2),
     addonCx,
     addonTop,
     checkScale: 0.5,
     hasAddons: true,
   };
+}
+
+/** 按站位左右外移气泡中心；中间不动。尾巴仍指向人物（customerX） */
+function getBubbleCenterX(mgr, c, customerX) {
+  const slots = mgr?.slots;
+  if (!slots?.length || c?.slotIndex == null) return customerX;
+  const byX = slotIndexesByX(slots);
+  if (byX.length < 2) return customerX;
+  const leftIdx = byX[0];
+  const rightIdx = byX[byX.length - 1];
+  if (c.slotIndex === leftIdx) return customerX - ORDER_BUBBLE_SIDE_OFFSET;
+  if (c.slotIndex === rightIdx) return customerX + ORDER_BUBBLE_SIDE_OFFSET;
+  return customerX;
 }
 
 // --- spawn ---
@@ -173,8 +199,15 @@ function spawnCustomer(mgr, { slotIndex, fromLeft, forceAngry, forceCalm }) {
     typeof mgr.getMaterialStock === 'function' ? (mgr.getMaterialStock() || {}) : {};
   const orderCounts = countActiveOrdersByDrink(mgr.customers);
   const spawnIndex = (mgr.spawnedCount || 0) + 1;
-  const allowDual = spawnIndex > SINGLE_ORDER_SPAWN_LIMIT;
-  const order = pickCustomerOrder(stock, orderCounts, { allowDual });
+  const tier = typeof mgr.getDifficultyTier === 'function'
+    ? (mgr.getDifficultyTier() | 0)
+    : 3;
+  const allowDual =
+    spawnIndex > SINGLE_ORDER_SPAWN_LIMIT && canDualOrderForTier(tier);
+  const order = pickCustomerOrder(stock, orderCounts, {
+    allowDual,
+    difficultyTier: tier,
+  });
   if (!order) return false;
 
   for (const item of order.items) {
@@ -482,6 +515,26 @@ function drawDrinkInBubble(ctx, drinkImg, cx, cy, maxW, maxH, alpha) {
   ctx.restore();
 }
 
+/** 成品商品名（原料不写字） */
+function drawDrinkNameInBubble(ctx, name, cx, y, maxW, alpha) {
+  if (!name) return;
+  ctx.save();
+  ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
+  ctx.fillStyle = '#5a4030';
+  ctx.font = 'bold 11px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  let label = String(name);
+  if (ctx.measureText(label).width > maxW) {
+    while (label.length > 1 && ctx.measureText(`${label}…`).width > maxW) {
+      label = label.slice(0, -1);
+    }
+    label = `${label}…`;
+  }
+  ctx.fillText(label, cx, y);
+  ctx.restore();
+}
+
 function drawMiniCheck(ctx, cx, cy, scale = 1) {
   ctx.save();
   ctx.translate(cx, cy);
@@ -555,7 +608,7 @@ function drawAddonIngredientsVertical(ctx, mgr, drinkId, addonCx, addonTop, bubb
   }
 }
 
-function drawBubble(mgr, renderer, c, cx, headTop) {
+function drawBubble(mgr, renderer, c, customerX, headTop) {
   const ctx = renderer.ctx;
   const active = getActiveOrderItem(c.order);
   if (!active) return;
@@ -572,6 +625,7 @@ function drawBubble(mgr, renderer, c, cx, headTop) {
   const addons = getBubbleAddonIngredients(active.id);
   const hasAddons = addons.length > 0;
   const { w: bw, h: bh } = getOrderBubbleSize(hasAddons);
+  const cx = getBubbleCenterX(mgr, c, customerX);
   const bx = cx - bw / 2;
   const by = headTop - bh - ORDER_BUBBLE_GAP;
   const layout = getOrderDrinkLayout(cx, by, bh, hasAddons);
@@ -601,10 +655,13 @@ function drawBubble(mgr, renderer, c, cx, headTop) {
   ctx.fill();
   ctx.stroke();
 
+  // 尾巴尖仍对准人物中心，气泡本体可左右外移
+  const tailBaseL = Math.min(cx - 8, customerX - 4);
+  const tailBaseR = Math.max(cx + 8, customerX + 4);
   ctx.beginPath();
-  ctx.moveTo(cx - 8, by + bh);
-  ctx.lineTo(cx + 8, by + bh);
-  ctx.lineTo(cx, by + bh + ORDER_BUBBLE_TAIL);
+  ctx.moveTo(tailBaseL, by + bh);
+  ctx.lineTo(tailBaseR, by + bh);
+  ctx.lineTo(customerX, by + bh + ORDER_BUBBLE_TAIL);
   ctx.closePath();
   ctx.fill();
   ctx.stroke();
@@ -615,10 +672,19 @@ function drawBubble(mgr, renderer, c, cx, headTop) {
   const alpha = reveal * orderFade;
   const drinkImg = mgr._ensureDrinkImage(active.id);
   drawDrinkInBubble(ctx, drinkImg, layout.drinkCx, layout.drinkCy, layout.maxW, layout.maxH, alpha);
+  const drinkName = getItem(active.id)?.name || active.name || '';
+  drawDrinkNameInBubble(
+    ctx,
+    drinkName,
+    layout.drinkCx,
+    layout.nameY,
+    layout.nameMaxW,
+    alpha,
+  );
   if (hasAddons) {
     drawAddonIngredientsVertical(
       ctx, mgr, active.id,
-      layout.addonCx, layout.addonTop, by + bh,
+      layout.addonCx, layout.addonTop, by + bh - 4,
       alpha, cupState, layout.checkScale, cupFail,
     );
   }
@@ -960,9 +1026,10 @@ export class CustomerManager {
     });
   }
 
-  /** 玩法：随机空位生成，最多 3 人 */
+  /** 玩法：随机空位生成；人数上限随难度档位 */
   trySpawnRandom() {
     if (this.spawnLocked) return false;
+    if (this.getSpawnRoom() <= 0) return false;
     const free = this._freeSlotIndexes();
     if (!free.length) return false;
     const pick = pickSideAndSlot(this, free);
@@ -973,6 +1040,21 @@ export class CustomerManager {
       forceAngry: false,
       forceCalm: false,
     });
+  }
+
+  /** 当前难度档（由 Game 注入；缺省按满级） */
+  _resolveDifficultyTier() {
+    if (typeof this.getDifficultyTier === 'function') {
+      return this.getDifficultyTier() | 0;
+    }
+    return 3;
+  }
+
+  /** 还能再刷几人（受站位空位与难度人数上限共同约束） */
+  getSpawnRoom() {
+    const maxC = getMaxCustomersForTier(this._resolveDifficultyTier());
+    const roomByCap = Math.max(0, maxC - this.getOccupiedCount());
+    return Math.min(this.getFreeSlotCount(), roomByCap);
   }
 
   getFreeSlotCount() {
@@ -987,6 +1069,38 @@ export class CustomerManager {
   /** 正在等单（订单图标已展示）的顾客 */
   getWaitingCustomers() {
     return this.customers.filter(c => c.phase === 'wait' && !c.fulfilling);
+  }
+
+  /**
+   * 有订单的顾客里，选耐心剩余最少、且托盘格可选的那一格（一对一站位）
+   * 无合适客人时返回 -1（交给托盘按顺序选）
+   * @param {(slotIndex: number) => boolean} [isSlotOk]
+   * @returns {number}
+   */
+  getMostUrgentSelectableTraySlot(isSlotOk) {
+    const list = this.customers.filter((c) => (
+      (c.phase === 'wait' || c.phase === 'speak')
+      && !c.fulfilling
+      && c.order
+      && c.slotIndex != null
+      && c.slotIndex >= 0
+      && c.slotIndex <= 2
+    ));
+    if (!list.length) return -1;
+
+    list.sort((a, b) => {
+      const ra = a.phase === 'wait' ? Math.max(0, a.remainMs ?? WAIT_MS) : WAIT_MS;
+      const rb = b.phase === 'wait' ? Math.max(0, b.remainMs ?? WAIT_MS) : WAIT_MS;
+      if (ra !== rb) return ra - rb;
+      return (a.phaseT0 || 0) - (b.phaseT0 || 0);
+    });
+
+    for (const c of list) {
+      const slot = c.slotIndex;
+      if (typeof isSlotOk === 'function' && !isSlotOk(slot)) continue;
+      return slot;
+    }
+    return -1;
   }
 
   getCustomerBodyRect(c) {
@@ -1007,8 +1121,9 @@ export class CustomerManager {
     const active = getActiveOrderItem(c.order);
     const hasAddons = !!(active && getBubbleAddonIngredients(active.id).length);
     const { w: bw, h: bh } = getOrderBubbleSize(hasAddons);
+    const bubbleCx = getBubbleCenterX(this, c, body.cx);
     const by = body.y - bh - ORDER_BUBBLE_GAP;
-    return { x: body.cx - bw / 2, y: by, w: bw, h: bh + ORDER_BUBBLE_TAIL + 2, cx: body.cx, cy: by + bh / 2 };
+    return { x: bubbleCx - bw / 2, y: by, w: bw, h: bh + ORDER_BUBBLE_TAIL + 2, cx: bubbleCx, cy: by + bh / 2 };
   }
 
   /** 点选等待中的顾客（可限定饮品 id：需仍缺这杯） */
@@ -1141,25 +1256,27 @@ export function randRange(min, max) {
 }
 
 /** @returns {number|null} 建议的下一刷时间戳；null 表示不改 */
-export function nextSpawnAfterLeave(now, freeSlots, currentSpawnAt) {
+export function nextSpawnAfterLeave(now, freeSlots, currentSpawnAt, tier = 0) {
   if (freeSlots <= 0) return null;
 
+  const scale = getSpawnDelayScaleForTier(tier);
   const roll = Math.random();
   let delay;
   if (roll < 0.5) delay = randRange(180, 750);
   else if (roll < 0.82) delay = randRange(750, 1700);
   else delay = randRange(1700, 3200);
 
-  const at = now + delay;
+  const at = now + delay * scale;
   if (!currentSpawnAt || at < currentSpawnAt) return at;
   return null;
 }
 
 /** @returns {number} 下一刷时间戳 */
-export function nextSpawnAfterAttempt(now, { spawned, occupied, free }) {
+export function nextSpawnAfterAttempt(now, { spawned, occupied, free, tier = 0 }) {
   if (free <= 0) return now + 1e9;
 
-  if (!spawned) return now + randRange(350, 900);
+  const scale = getSpawnDelayScaleForTier(tier);
+  if (!spawned) return now + randRange(350, 900) * scale;
 
   const roll = Math.random();
   let delay;
@@ -1174,5 +1291,5 @@ export function nextSpawnAfterAttempt(now, { spawned, occupied, free }) {
   } else {
     delay = randRange(2500, 4500);
   }
-  return now + delay;
+  return now + delay * scale;
 }
