@@ -1,26 +1,30 @@
 // 玩法场景：托盘冲泡（货架原料 + 水杯 + 空杯 bottle）
 import { WorkAreas } from '../systems/WorkAreas.js';
 import { WoodProp } from '../systems/WoodProp.js';
-import { WaterProp } from '../systems/WaterProp.js';
 import { StaticProp } from '../systems/StaticProp.js';
 import { CupBrew } from '../systems/CupBrew.js';
 import { loadLayoutConfig } from '../config/LayoutConfig.js';
 import { loadImage, getCachedImage } from '../resources/AssetCache.js';
 import { getShelfMaterialKindsForTier } from '../systems/MaterialSpawnPolicy.js';
 
-/** 货架 8 格：左→右、上→下（罐子落点，对齐原托盘列） */
+/** 货架 8 格：左→右、上→下（上下行拉开间距，避免同列罐子看起来黏在一起） */
 const SHELF_JAR_SLOTS = [
-  { x: 52, y: 525 },
-  { x: 142, y: 525 },
-  { x: 232, y: 525 },
-  { x: 322, y: 525 },
+  { x: 52, y: 498 },
+  { x: 142, y: 498 },
+  { x: 232, y: 498 },
+  { x: 322, y: 498 },
   { x: 52, y: 628 },
   { x: 142, y: 628 },
   { x: 232, y: 628 },
   { x: 322, y: 628 },
 ];
+
+/** 旧版 bgup 相对 bgdown 的高度比，用于从整页 bg.png 裁出上半 */
+const BG_UP_TO_DOWN_RATIO = 397 / 627;
+
 /**
- * 上下分屏背景：上图 → 顾客层 → 下图（顾客在柜台后，杯子在柜台上）
+ * 上下分屏背景：上图 → 顾客层 → 下图（顾客在柜台后）
+ * 等比 cover 铺满设计区（不拉伸变形）；左右多出的部分居中裁切。
  * @param {import('../core/Renderer.js').Renderer} renderer
  * @param {HTMLImageElement|null} bgUp
  * @param {HTMLImageElement|null} bgDown
@@ -35,21 +39,44 @@ function drawSplitBackground(renderer, bgUp, bgDown, options = {}) {
   const W = renderer.designWidth;
   const H = renderer.designHeight;
   const layer = options.layer || 'all';
+  const ctx = renderer.ctx;
   const upOk = bgUp && bgUp.complete && bgUp.naturalWidth > 0;
   const downOk = bgDown && bgDown.complete && bgDown.naturalWidth > 0;
 
-  let upH = H * 0.4;
-  let downY = upH;
-  let downH = H - upH;
-  if (upOk && downOk) {
-    const total = bgUp.naturalHeight + bgDown.naturalHeight;
-    upH = H * (bgUp.naturalHeight / total);
-    downY = upH;
-    downH = H - upH;
+  let upSrcH = upOk ? bgUp.naturalHeight : 0;
+  // 上图明显高于下图 → 当作整页合成图，只裁顶部
+  if (upOk && downOk && bgUp.naturalHeight > bgDown.naturalHeight * 1.15) {
+    upSrcH = Math.max(1, Math.round(bgDown.naturalHeight * BG_UP_TO_DOWN_RATIO));
+    upSrcH = Math.min(upSrcH, bgUp.naturalHeight);
   }
 
-  if (layer === 'all' || layer === 'up') {
-    if (upOk) renderer.drawImage(bgUp, 0, 0, W, upH);
+  const upNatW = upOk ? bgUp.naturalWidth : 0;
+  const downNatW = downOk ? bgDown.naturalWidth : 0;
+  const downNatH = downOk ? bgDown.naturalHeight : 0;
+  const natW = Math.max(upNatW, downNatW, 1);
+  const natTotalH = Math.max(1, upSrcH + downNatH);
+
+  // 等比 cover：铺满 390×844，宽高同一缩放，避免压扁/拉长
+  const scale = Math.max(W / natW, H / natTotalH);
+  const drawW = natW * scale;
+  const drawUpH = upSrcH * scale;
+  const drawDownH = downNatH * scale;
+  const drawTotalH = drawUpH + drawDownH;
+  const offsetX = (W - drawW) / 2;
+  const offsetY = (H - drawTotalH) / 2;
+  const seamY = offsetY + drawUpH;
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, 0, W, H);
+  ctx.clip();
+
+  if ((layer === 'all' || layer === 'up') && upOk && drawUpH > 0) {
+    ctx.drawImage(
+      bgUp,
+      0, 0, upNatW, upSrcH,
+      offsetX, offsetY, drawW, drawUpH,
+    );
   }
 
   if (layer === 'all') {
@@ -61,9 +88,15 @@ function drawSplitBackground(renderer, bgUp, bgDown, options = {}) {
     }
   }
 
-  if (layer === 'all' || layer === 'down') {
-    if (downOk) renderer.drawImage(bgDown, 0, downY, W, downH);
+  if ((layer === 'all' || layer === 'down') && downOk && drawDownH > 0) {
+    ctx.drawImage(
+      bgDown,
+      0, 0, downNatW, downNatH,
+      offsetX, seamY, drawW, drawDownH,
+    );
   }
+
+  ctx.restore();
 }
 
 /** 货架原料：kind → 布局字段 / 默认贴图（牛奶已迁到柜台，与水壶同层） */
@@ -82,9 +115,8 @@ const COUNTER_PROPS = [
   ['coffeemachineProp', './assets/item/coffeemachine.png', 0.30],
 ];
 
-/** 成品提交：先在托盘上停一下，再飞向顾客并缩小消失 */
-const DELIVER_HOLD_MS = 220;
-const DELIVER_FLY_MS = 520;
+/** 成品提交：从松手位置飞向顾客并缩小消失（拖交后不再托盘停留） */
+const DELIVER_FLY_MS = 360;
 
 function easeOutCubic(t) {
   const x = Math.max(0, Math.min(1, t));
@@ -101,18 +133,26 @@ export class PlayScene {
     this._bgDownUrl = null;
 
     const layout = game.layoutA || game.layout || loadLayoutConfig('A');
-    this.applyBackgroundFromConfig(layout, {
-      down: './assets/ui/bgdown.png',
-    });
+    this.applyBackgroundFromConfig(layout);
 
     const redraw = () => this.game.requestDraw();
     this.workAreas = new WorkAreas(redraw);
     this.woodProp = new WoodProp(redraw);
-    this.waterProp = new WaterProp(redraw);
-    /** 柜台空杯：水壶左侧，点击往圆托盘放杯 */
+    /** 柜台水壶：与空杯/牛奶同层，默认不画程序阴影 */
+    this.waterProp = new StaticProp(
+      'waterProp',
+      './assets/item/water.png',
+      0.55,
+      redraw,
+      {
+        withShadow: false,
+        shadow: { rxRatio: 0.34, ryRatio: 0.05, opacity: 0.28, offsetXRatio: -0.08 },
+      },
+    );
+    /** 柜台空杯：透明杯，拖到圆托盘空位上摆放 */
     this.bottleProp = new StaticProp(
       'bottleProp',
-      './assets/item/bottle.png',
+      './assets/item/touming.png',
       0.51,
       redraw,
       { withShadow: false },
@@ -166,6 +206,16 @@ export class PlayScene {
       get: () => this.cupBrew.hideMilkHome,
       configurable: true,
     });
+    for (const [kind, prop] of Object.entries(this.materialProps)) {
+      Object.defineProperty(prop, 'suppressDraw', {
+        get: () => this.cupBrew.hideMaterialKind === kind,
+        configurable: true,
+      });
+    }
+    Object.defineProperty(this.bottleProp, 'suppressDraw', {
+      get: () => this.workAreas.hideBottleHome,
+      configurable: true,
+    });
     /** @type {object[]} 成品飞向顾客的提交动画 */
     this.deliverAnims = [];
     /** 上次同步货架时的难度档；-1 表示未同步 */
@@ -174,11 +224,16 @@ export class PlayScene {
   }
 
   get isDragging() {
-    return this.workAreas.isDraggingCup;
+    return this.workAreas.isDraggingCup
+      || this.workAreas.isDraggingBottle
+      || this.cupBrew.isDraggingIngredient;
   }
 
   get hasActiveLongPress() {
-    return this.cupBrew.isBusy || this.workAreas.isDraggingCup;
+    return this.cupBrew.isBusy
+      || this.workAreas.isDraggingCup
+      || this.workAreas.isDraggingBottle
+      || this.cupBrew.isDraggingIngredient;
   }
 
   _setBackgrounds(upUrl, downUrl) {
@@ -189,8 +244,12 @@ export class PlayScene {
   }
 
   applyBackgroundFromConfig(cfg, defaults = {}) {
-    const up = cfg?.assets?.backgroundUp || defaults.up || './assets/ui/bgup.png';
-    const down = cfg?.assets?.backgroundDown || defaults.down || './assets/ui/bgdown.png';
+    const up = cfg?.assets?.backgroundUp
+      || defaults.up
+      || './assets/ui/bgup-1.png';
+    const down = cfg?.assets?.backgroundDown
+      || defaults.down
+      || './assets/ui/bgdown-1.png';
     this._setBackgrounds(up, down);
   }
 
@@ -212,9 +271,7 @@ export class PlayScene {
     this.shelfTrayProp.reloadFromConfig(cfg);
     for (const prop of Object.values(this.materialProps)) prop.reloadFromConfig(cfg);
     for (const prop of Object.values(this.counterProps)) prop.reloadFromConfig(cfg);
-    this.applyBackgroundFromConfig(cfg, {
-      down: './assets/ui/bgdown.png',
-    });
+    this.applyBackgroundFromConfig(cfg);
     this._shelfTier = -1;
     this.syncShelfForDifficulty(true);
   }
@@ -278,11 +335,13 @@ export class PlayScene {
   tickGameplay(now = performance.now()) {
     let need = this.cupBrew.tick(now);
     if (this._tickDeliverAnims(now)) need = true;
-    // 选中箭头上下浮动 / 拖杯子 / 废品丢弃区呼吸光圈 → 持续重绘
+    // 拖杯子 / 拖空杯摆放 / 拖材料 / 下落小料 → 持续重绘
     if (
-      this.workAreas.selectedSlot >= 0
-      || this.workAreas.isDraggingCup
-      || this.workAreas.hasFailCup()
+      this.workAreas.isDraggingCup
+      || this.workAreas.isDraggingBottle
+      || this.cupBrew.isDraggingIngredient
+      || this.cupBrew.hasDropAnims
+      || this.cupBrew.hasPourAnims
     ) need = true;
     return need;
   }
@@ -292,12 +351,14 @@ export class PlayScene {
   }
 
   /**
-   * 开始提交飞杯：托盘上短暂停留 → 飞向顾客并缩小消失 → 回调完成订单
+   * 开始提交飞杯：从松手位置（或托盘）飞向顾客并缩小消失 → 回调完成订单
    * @param {{
    *   slotIndex: number,
    *   drinkId: string,
    *   toX: number,
    *   toY: number,
+   *   fromX?: number,
+   *   fromY?: number,
    *   onComplete?: () => void,
    * }} opts
    * @returns {boolean}
@@ -308,23 +369,29 @@ export class PlayScene {
     if (!this.workAreas.placedSlots[slotIndex]) return false;
     if (this.workAreas.deliveringSlots[slotIndex]) return false;
     if (this.workAreas.dragSlot === slotIndex) return false;
-    const brewAnim = this.cupBrew.activeAnim;
-    if (brewAnim && !brewAnim.returnHome && brewAnim.slotIndex === slotIndex) return false;
-    if (this.cupBrew.queue.some(q => q.slotIndex === slotIndex && !q.returnHome)) return false;
+    // 倾倒液体动画未完成：不允许提交
+    if (this.cupBrew.isSlotPouring?.(slotIndex)) return false;
 
     const drinkId = opts.drinkId || this.cupBrew.getSlotDrinkId(slotIndex);
     if (!drinkId || drinkId !== this.cupBrew.getSlotDrinkId(slotIndex)) return false;
 
     const cup = this.workAreas.getPlacedCupScreen(slotIndex);
-    if (!cup?.img || cup.img.naturalWidth <= 0) return false;
+    if (!cup || cup.w <= 0 || cup.h <= 0) return false;
+    const baked = this.workAreas.bakeCupSprite(slotIndex);
+    if (!baked) return false;
+
+    const trayCx = cup.x + cup.w * 0.5;
+    const trayCy = cup.y + cup.h * 0.5;
+    const fromX = Number.isFinite(opts.fromX) ? opts.fromX : trayCx;
+    const fromY = Number.isFinite(opts.fromY) ? opts.fromY : trayCy;
 
     this.workAreas.setDelivering(slotIndex, true);
     this.deliverAnims.push({
       slotIndex,
       drinkId,
-      img: cup.img,
-      fromX: cup.x + cup.w * 0.5,
-      fromY: cup.y + cup.h * 0.5,
+      img: baked,
+      fromX,
+      fromY,
       fromW: cup.w,
       fromH: cup.h,
       toX: opts.toX,
@@ -342,7 +409,7 @@ export class PlayScene {
     for (let i = 0; i < this.deliverAnims.length; i++) {
       const anim = this.deliverAnims[i];
       const elapsed = now - anim.t0;
-      if (elapsed >= DELIVER_HOLD_MS + DELIVER_FLY_MS) done.push(i);
+      if (elapsed >= DELIVER_FLY_MS) done.push(i);
     }
     for (let i = done.length - 1; i >= 0; i--) {
       const anim = this.deliverAnims[done[i]];
@@ -364,22 +431,11 @@ export class PlayScene {
     for (const anim of this.deliverAnims) {
       const img = anim.img;
       if (!img || !img.complete || img.naturalWidth <= 0) continue;
-      const elapsed = now - anim.t0;
-      let cx = anim.fromX;
-      let cy = anim.fromY;
-      let scale = 1;
-      let alpha = 1;
-      if (elapsed <= DELIVER_HOLD_MS) {
-        // 停在托盘上，让玩家看清成品
-        scale = 1;
-        alpha = 1;
-      } else {
-        const t = easeOutCubic(Math.min(1, (elapsed - DELIVER_HOLD_MS) / DELIVER_FLY_MS));
-        cx = anim.fromX + (anim.toX - anim.fromX) * t;
-        cy = anim.fromY + (anim.toY - anim.fromY) * t;
-        scale = 1 - t * 0.78;
-        alpha = 1 - t * 0.92;
-      }
+      const t = easeOutCubic(Math.min(1, (now - anim.t0) / DELIVER_FLY_MS));
+      const cx = anim.fromX + (anim.toX - anim.fromX) * t;
+      const cy = anim.fromY + (anim.toY - anim.fromY) * t;
+      const scale = 1 - t * 0.78;
+      const alpha = 1 - t * 0.92;
       const w = anim.fromW * scale;
       const h = anim.fromH * scale;
       ctx.save();
@@ -401,9 +457,7 @@ export class PlayScene {
       if (this.workAreas.deliveringSlots[i]) continue;
       // 这杯还在加料/拖动中，先不拿走
       if (this.workAreas.dragSlot === i) continue;
-      const anim = this.cupBrew.activeAnim;
-      if (anim && !anim.returnHome && anim.slotIndex === i) continue;
-      if (this.cupBrew.queue.some(q => q.slotIndex === i && !q.returnHome)) continue;
+      if (this.cupBrew.isSlotPouring?.(i)) continue;
 
       const id = this.cupBrew.getSlotDrinkId(i);
       if (id !== drinkId) continue;
@@ -421,6 +475,8 @@ export class PlayScene {
     if (slotIndex < 0 || slotIndex > 2) return null;
     if (!this.workAreas.placedSlots[slotIndex]) return null;
     if (this.workAreas.deliveringSlots[slotIndex]) return null;
+    // 倾倒中：配方虽已写入，但动画未完，不算可提交成品
+    if (this.cupBrew.isSlotPouring?.(slotIndex)) return null;
     return this.cupBrew.getSlotDrinkId(slotIndex);
   }
 
@@ -429,20 +485,35 @@ export class PlayScene {
     this.bottleProp.draw(renderer);
     this.milkProp.draw(renderer);
     this.waterProp.draw(renderer);
-    // 倒水/倒奶动画在货架侧时先画容器，保持柠檬等原料仍压在前方
-    this.cupBrew.drawBehindMaterials(renderer);
     // 货架原料下方方形托盘已取消，不再绘制 shelfTrayProp
-    for (const prop of Object.values(this.materialProps)) prop.draw(renderer);
+    // 货架原料：先画靠下的一排，再画上面一排，避免同列上下黏成一坨
+    Object.values(this.materialProps)
+      .slice()
+      .sort((a, b) => (b.positions?.[0]?.y ?? 0) - (a.positions?.[0]?.y ?? 0))
+      .forEach((prop) => prop.draw(renderer));
     for (const prop of Object.values(this.counterProps)) prop.draw(renderer);
     this.workAreas.draw(renderer);
     this.workAreas.drawPlacedCups(renderer);
     this.cupBrew.draw(renderer);
-    // 飞杯画在最上层，飞越柜台到顾客
+    // 飞杯：飞越柜台到顾客（低于正在拖的材料/空杯）
     this._drawDeliverAnims(renderer);
+    // 拖动资源始终在最上层，避免被飞杯挡住
+    this.workAreas.drawDragOverlays(renderer);
+    this.cupBrew.drawDragOverlay(renderer);
   }
 
   onPointerDown(pos, redraw, _pointerId = 0) {
+    // 拖材料 / 拖空杯进行中：后续由 move/up 处理
+    if (this.cupBrew.isDraggingIngredient || this.workAreas.isDraggingBottle) {
+      return { handled: true, delivered: false };
+    }
     if (this.cupBrew.isBusy) {
+      return { handled: true, delivered: false };
+    }
+
+    // 倾倒液体动画中：该杯锁定，不可拖动/交换/提交
+    const cupHit = this.workAreas.pickPlacedCup(pos.x, pos.y);
+    if (cupHit >= 0 && this.cupBrew.isSlotPouring(cupHit)) {
       return { handled: true, delivered: false };
     }
 
@@ -452,37 +523,43 @@ export class PlayScene {
     }
 
     if (this.waterProp.pickHit(pos.x, pos.y)) {
-      this.cupBrew.tryApply('water');
+      this.cupBrew.beginDragIngredient('water', pos.x, pos.y);
       if (redraw) redraw();
       return { handled: true, delivered: false };
     }
     if (this.milkProp.pickHit(pos.x, pos.y)) {
-      this.cupBrew.tryApply('milk');
+      this.cupBrew.beginDragIngredient('milk', pos.x, pos.y);
       if (redraw) redraw();
       return { handled: true, delivered: false };
     }
     for (const [kind, prop] of Object.entries(this.materialProps)) {
       if (prop.pickHit(pos.x, pos.y)) {
-        this.cupBrew.tryApply(kind);
+        this.cupBrew.beginDragIngredient(kind, pos.x, pos.y);
         if (redraw) redraw();
         return { handled: true, delivered: false };
       }
     }
 
     if (this.bottleProp.pickHit(pos.x, pos.y)) {
-      const place = this.workAreas.placeEmptyCup();
-      if (place === 'full') {
-        this.cupBrew.showHint('当前托盘已满');
-      }
+      this.workAreas.beginBottleDrag(pos.x, pos.y, this.bottleProp);
       if (redraw) redraw();
       return { handled: true, delivered: false };
     }
 
-    // 点空白处：保持当前选中不变（取消选中靠提交后无匹配顺延 / 玩家另选）
     return { handled: true, delivered: false };
   }
 
   onPointerMove(pos, redraw) {
+    if (this.cupBrew.isDraggingIngredient) {
+      this.cupBrew.moveDragIngredient(pos.x, pos.y);
+      if (redraw) redraw();
+      return true;
+    }
+    if (this.workAreas.isDraggingBottle) {
+      this.workAreas.moveBottleDrag(pos.x, pos.y);
+      if (redraw) redraw();
+      return true;
+    }
     if (this.workAreas.moveCupDrag(pos.x, pos.y)) {
       if (redraw) redraw();
       return true;
@@ -491,11 +568,90 @@ export class PlayScene {
   }
 
   onPointerUp(pos, redraw) {
-    if (this.workAreas.isDraggingCup) {
-      this.workAreas.endCupDrag(pos?.x, pos?.y);
+    if (this.cupBrew.isDraggingIngredient) {
+      this.cupBrew.endDragIngredient();
       if (redraw) redraw();
       return { handled: true, delivered: false };
     }
+    if (this.workAreas.isDraggingBottle) {
+      this.workAreas.endBottleDrag();
+      if (redraw) redraw();
+      return { handled: true, delivered: false };
+    }
+    if (this.workAreas.isDraggingCup) {
+      const drinkIdBefore = this.getTrayDrinkId(this.workAreas.dragSlot);
+      const end = this.workAreas.endCupDrag(pos?.x, pos?.y);
+      let delivered = false;
+
+      // 拖到顾客身上：成品匹配订单当前需求才飞交
+      if (end.kind === 'moved' && end.wasDragging && drinkIdBefore) {
+        delivered = this._tryDeliverCupToCustomer(
+          end.slot,
+          drinkIdBefore,
+          end.dropX,
+          end.dropY,
+          pos?.x,
+          pos?.y,
+        );
+      }
+
+      // 未交付时：拖到另一只杯子上 → 交换位置
+      if (!delivered && end.kind === 'moved' && end.wasDragging) {
+        this._trySwapCups(end.slot, end.dropX, end.dropY, pos?.x, pos?.y);
+      }
+
+      if (redraw) redraw();
+      return { handled: true, delivered };
+    }
     return { handled: false, delivered: false };
+  }
+
+  /**
+   * 拖杯松手落到另一只托盘杯上 → 交换两杯内容
+   * @returns {boolean}
+   */
+  _trySwapCups(fromSlot, dropX, dropY, fingerX, fingerY) {
+    if (fromSlot < 0 || !this.workAreas.placedSlots[fromSlot]) return false;
+    let toSlot = this.workAreas.pickOtherPlacedCup(fromSlot, dropX, dropY);
+    if (toSlot < 0 && fingerX != null && fingerY != null) {
+      toSlot = this.workAreas.pickOtherPlacedCup(fromSlot, fingerX, fingerY);
+    }
+    if (toSlot < 0) return false;
+    return this.cupBrew.swapSlots(fromSlot, toSlot);
+  }
+
+  /**
+   * 把托盘成品拖给顾客：命中等待中且需要该饮品的顾客 → 飞交
+   * @returns {boolean}
+   */
+  _tryDeliverCupToCustomer(slotIndex, drinkId, dropX, dropY, fingerX, fingerY) {
+    const customers = this.game?.customers;
+    if (!customers || !drinkId) return false;
+    if (slotIndex < 0 || !this.workAreas.placedSlots[slotIndex]) return false;
+    if (this.getTrayDrinkId(slotIndex) !== drinkId) return false;
+
+    // 杯子中心优先，其次手指位置
+    let customer = customers.pickWaitingCustomerAt(dropX, dropY, drinkId);
+    if (!customer && fingerX != null && fingerY != null) {
+      customer = customers.pickWaitingCustomerAt(fingerX, fingerY, drinkId);
+    }
+    if (!customer) return false;
+
+    const body = customers.getCustomerBodyRect(customer);
+    if (!body) return false;
+
+    return this.startDeliverFly({
+      slotIndex,
+      drinkId,
+      fromX: dropX,
+      fromY: dropY,
+      toX: body.cx,
+      toY: body.y + body.h * 0.28,
+      onComplete: () => {
+        if (customers.canAcceptDelivery(customer)) {
+          customers.tryFulfillCustomer(customer, drinkId);
+        }
+      },
+    });
   }
 }

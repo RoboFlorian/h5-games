@@ -33,13 +33,6 @@ export function woodPropUrls(layout) {
   return [...new Set(urls.filter(Boolean))];
 }
 
-export function waterPropUrls(layout) {
-  const urls = [];
-  const block = layout?.waterProp;
-  if (block?.sprite) urls.push(block.sprite);
-  return [...new Set(urls.filter(Boolean))];
-}
-
 export function staticPropUrls(layout, key) {
   const urls = [];
   const block = layout?.[key];
@@ -51,8 +44,7 @@ export function workAreaUrls(layout) {
   const urls = [];
   const block = layout?.workAreas;
   if (block?.trayCupSprite) urls.push(block.trayCupSprite);
-  if (block?.discardArea?.sprite) urls.push(block.discardArea.sprite);
-  urls.push('./assets/item/trash.png');
+  if (block?.cupMaskSprite) urls.push(block.cupMaskSprite);
   for (const url of Object.values(block?.trayVisuals || {})) {
     if (url) urls.push(url);
   }
@@ -71,12 +63,13 @@ export function layoutBackgroundUrls(layout) {
   const urls = [];
   if (layout?.assets?.backgroundUp) urls.push(layout.assets.backgroundUp);
   if (layout?.assets?.backgroundDown) urls.push(layout.assets.backgroundDown);
+  if (layout?.assets?.background) urls.push(layout.assets.background);
   return [...new Set([
     ...urls,
     ...workAreaUrls(layout),
     ...woodPropUrls(layout),
     ...staticPropUrls(layout, 'blackboardProp'),
-    ...waterPropUrls(layout),
+    ...staticPropUrls(layout, 'waterProp'),
     ...staticPropUrls(layout, 'bottleProp'),
     ...SHELF_PROP_KEYS.flatMap(key => staticPropUrls(layout, key)),
     ...staticPropUrls(layout, 'shelfTrayProp'),

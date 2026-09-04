@@ -52,12 +52,6 @@ export class Game {
     };
     this.customers.getDesignWidth = () => this.renderer.designWidth;
     this.customers.getOffscreenMarginX = () => this.renderer.getOffscreenMarginX();
-    this.customers.getSelectedCupState = () => {
-      const scene = this.playScene;
-      const slot = scene?.workAreas?.selectedSlot ?? -1;
-      if (slot < 0) return null;
-      return scene.cupBrew?.cupState?.[slot] || null;
-    };
     this.customers.getCupViewForSlot = (slotIndex) => {
       const scene = this.playScene;
       if (slotIndex == null || slotIndex < 0) {
@@ -72,14 +66,6 @@ export class Game {
     };
     this.playSceneA.cupBrew.onSlotBrewFail = (slotIndex, failed) => {
       this.customers.setBrewFailAtSlot(slotIndex, failed);
-    };
-    // 提交/移除后自动顺延目标：有客人且对应托盘有杯 → 切到快截止的那位；否则不选中
-    this.playSceneA.workAreas.getPreferredSelectSlot = () => {
-      const wa = this.playScene?.workAreas;
-      if (!wa) return -1;
-      return this.customers.getMostUrgentSelectableTraySlot((slot) => (
-        !!wa.placedSlots[slot] && !wa.deliveringSlots[slot]
-      ));
     };
 
     this.recipeBook = new RecipeBook(() => this.requestDraw());
@@ -575,8 +561,6 @@ export class Game {
         const spawned = this.customers.trySpawnRandom();
         this._scheduleSpawnAfterAttempt(now, spawned);
       }
-
-      this._tryMatchDeliveries();
     } catch (err) {
       console.error('[Game._tickRound]', err);
     }
@@ -587,50 +571,6 @@ export class Game {
         this.draw();
       } catch (err) {
         console.error('[Game.draw]', err);
-      }
-    }
-  }
-
-  _tryMatchDeliveries() {
-    if (!this.isPlaying) return;
-    const waiting = this.customers.getWaitingCustomers();
-    if (!waiting.length) return;
-
-    // 一对一提交：顾客站位 ↔ 面前木托盘格；符合订单才飞交
-    let matched = true;
-    while (matched) {
-      matched = false;
-      const stillWaiting = this.customers.getWaitingCustomers();
-      for (const c of stillWaiting) {
-        const traySlot = c.slotIndex;
-        if (traySlot == null || traySlot < 0 || traySlot > 2) continue;
-        if (this.playScene.isSlotDelivering?.(traySlot)) continue;
-
-        const drinkId = this.playScene.getTrayDrinkId(traySlot);
-        if (!drinkId) continue;
-
-        const items = c.order?.items || (c.order?.id ? [{ id: c.order.id, delivered: false }] : []);
-        const active = items.find(item => item && !item.delivered);
-        if (!active || active.id !== drinkId) continue;
-
-        const body = this.customers.getCustomerBodyRect(c);
-        if (!body) continue;
-
-        const started = this.playScene.startDeliverFly({
-          slotIndex: traySlot,
-          drinkId,
-          toX: body.cx,
-          toY: body.y + body.h * 0.28,
-          onComplete: () => {
-            if (c.phase === 'wait') {
-              this.customers.tryFulfillCustomer(c, drinkId);
-            }
-          },
-        });
-        if (!started) continue;
-
-        matched = true;
-        break;
       }
     }
   }

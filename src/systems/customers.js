@@ -62,20 +62,22 @@ function easeOutQuad(t) {
   return 1 - (1 - x) * (1 - x);
 }
 
-/** 订单气泡：有配方时左成品右原料；仅基底时收窄并居中成品 */
-const ORDER_BUBBLE_W = 126;
-const ORDER_BUBBLE_W_BASE = 86;
-const ORDER_BUBBLE_H = 112;
-const ORDER_BUBBLE_PAD_X = 7;
+/** 订单气泡底板：有配方时略宽；素材以贴图叠在气泡上层，不按容器内嵌排版撑开 */
+const ORDER_BUBBLE_W = 92;
+const ORDER_BUBBLE_W_BASE = 64;
+const ORDER_BUBBLE_H = 86;
 const ORDER_BUBBLE_GAP = 6;
-const ORDER_BUBBLE_TAIL = 10;
-const ORDER_BUBBLE_INNER_GAP = 6;
-const ORDER_DRINK_MAX_W = 64;
-const ORDER_DRINK_MAX_H = 72;
-const ORDER_ADDON_SIZE = 34;
-const ORDER_ADDON_GAP = 3;
-/** 左/右顾客气泡相对人物中心外移，避免三气泡贴边重叠 */
-const ORDER_BUBBLE_SIDE_OFFSET = 16;
+const ORDER_BUBBLE_TAIL = 9;
+/** 底部固定留给商品名，贴图不得侵入 */
+const ORDER_BUBBLE_NAME_BAND = 18;
+/** 上半贴图区内边距 */
+const ORDER_BUBBLE_STICKER_PAD_TOP = 5;
+/** 成品贴图最大边（叠在气泡上半） */
+const ORDER_DRINK_STICKER_MAX_W = 46;
+const ORDER_DRINK_STICKER_MAX_H = 48;
+/** 原料贴图边长 */
+const ORDER_ADDON_STICKER = 24;
+const ORDER_ADDON_STICKER_GAP = 2;
 /** 人物右侧耐心条（在气泡外） */
 const PATIENCE_BAR_W = 7;
 const PATIENCE_BAR_H_RATIO = 0.48;
@@ -96,64 +98,57 @@ function getOrderBubbleSize(hasAddons = true) {
 }
 
 /**
- * 气泡内布局：有原料 → 左成品右配方；无原料 → 成品居中
- * 成品图标下方预留商品名（原料不显示名称）
+ * 上半：成品 / 原料贴图（区域固定，不随内容改动侵占下方）
+ * 下半：商品名居中，贴图不得遮挡
  */
-function getOrderDrinkLayout(cx, by, bh, hasAddons = true) {
+function getOrderStickerLayout(cx, by, bh, hasAddons = true) {
   const { w: bw } = getOrderBubbleSize(hasAddons);
-  const bx = cx - bw / 2;
-  const contentLeft = bx + ORDER_BUBBLE_PAD_X;
-  const contentRight = bx + bw - ORDER_BUBBLE_PAD_X;
-  const contentW = contentRight - contentLeft;
-  const nameY = by + bh - 11;
-  const drinkBottom = nameY - 4;
-  const drinkTop = by + 8;
-  const drinkAreaH = Math.max(24, drinkBottom - drinkTop);
-  const drinkCy = drinkTop + drinkAreaH * 0.48;
+  const stickerTop = by + ORDER_BUBBLE_STICKER_PAD_TOP;
+  const stickerBottom = by + bh - ORDER_BUBBLE_NAME_BAND;
+  const stickerH = Math.max(20, stickerBottom - stickerTop);
+  const drinkCy = stickerTop + stickerH * 0.5;
+  const maxH = Math.min(ORDER_DRINK_STICKER_MAX_H, stickerH - 2);
+  const nameY = by + bh - ORDER_BUBBLE_NAME_BAND * 0.5;
+  const nameCx = cx;
+  const nameMaxW = bw - 12;
 
   if (!hasAddons) {
     return {
       drinkCx: cx,
       drinkCy,
-      maxW: Math.min(ORDER_DRINK_MAX_W + 6, contentW - 2),
-      maxH: Math.min(ORDER_DRINK_MAX_H, drinkAreaH),
+      maxW: Math.min(ORDER_DRINK_STICKER_MAX_W + 4, bw - 10),
+      maxH,
+      nameCx,
       nameY,
-      nameMaxW: contentW - 2,
+      nameMaxW,
       addonCx: cx,
-      addonTop: by + 8,
-      checkScale: 0.5,
+      stickerTop,
+      stickerBottom,
+      checkScale: 0.45,
       hasAddons: false,
     };
   }
 
-  const split = contentLeft + contentW * 0.46;
-  const drinkCx = (contentLeft + split) / 2;
-  const addonCx = (split + contentRight) / 2 + 2;
-  const addonTop = by + 8;
+  const drinkCx = cx - bw * 0.18;
+  const addonCx = cx + bw * 0.28;
   return {
     drinkCx,
     drinkCy,
-    maxW: Math.min(ORDER_DRINK_MAX_W, split - contentLeft - 2),
-    maxH: Math.min(ORDER_DRINK_MAX_H, drinkAreaH),
+    maxW: Math.min(ORDER_DRINK_STICKER_MAX_W, bw * 0.42),
+    maxH,
+    nameCx,
     nameY,
-    nameMaxW: Math.max(36, split - contentLeft - 2),
+    nameMaxW,
     addonCx,
-    addonTop,
-    checkScale: 0.5,
+    stickerTop,
+    stickerBottom,
+    checkScale: 0.45,
     hasAddons: true,
   };
 }
 
-/** 按站位左右外移气泡中心；中间不动。尾巴仍指向人物（customerX） */
-function getBubbleCenterX(mgr, c, customerX) {
-  const slots = mgr?.slots;
-  if (!slots?.length || c?.slotIndex == null) return customerX;
-  const byX = slotIndexesByX(slots);
-  if (byX.length < 2) return customerX;
-  const leftIdx = byX[0];
-  const rightIdx = byX[byX.length - 1];
-  if (c.slotIndex === leftIdx) return customerX - ORDER_BUBBLE_SIDE_OFFSET;
-  if (c.slotIndex === rightIdx) return customerX + ORDER_BUBBLE_SIDE_OFFSET;
+/** 按站位取气泡中心：始终对准人物中心，不左右偏移 */
+function getBubbleCenterX(_mgr, _c, customerX) {
   return customerX;
 }
 
@@ -492,7 +487,7 @@ function drawCustomer(mgr, renderer, c) {
   }
 }
 
-function drawDrinkInBubble(ctx, drinkImg, cx, cy, maxW, maxH, alpha) {
+function drawDrinkSticker(ctx, drinkImg, cx, cy, maxW, maxH, alpha) {
   ctx.save();
   ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
   if (drinkImg && drinkImg.complete && drinkImg.naturalWidth > 0) {
@@ -516,12 +511,12 @@ function drawDrinkInBubble(ctx, drinkImg, cx, cy, maxW, maxH, alpha) {
 }
 
 /** 成品商品名（原料不写字） */
-function drawDrinkNameInBubble(ctx, name, cx, y, maxW, alpha) {
+function drawDrinkNameSticker(ctx, name, cx, y, maxW, alpha) {
   if (!name) return;
   ctx.save();
   ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
   ctx.fillStyle = '#5a4030';
-  ctx.font = 'bold 11px sans-serif';
+  ctx.font = 'bold 10px sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   let label = String(name);
@@ -565,22 +560,22 @@ function drawMiniCross(ctx, cx, cy, scale = 1) {
   ctx.restore();
 }
 
-/** 气泡右侧：配方原料竖排（按数量自适应缩放，3 个也不会溢出） */
-function drawAddonIngredientsVertical(ctx, mgr, drinkId, addonCx, addonTop, bubbleBottom, alpha, cupState, checkScale, isFail = false) {
+/**
+ * 气泡上半：配方原料竖排贴图（底边不超过文字带，区域固定）
+ */
+function drawAddonStickersVertical(ctx, mgr, drinkId, addonCx, stickerTop, stickerBottom, alpha, cupState, checkScale, isFail = false) {
   const addons = getBubbleAddonIngredients(drinkId);
   if (!addons.length) return;
   const n = addons.length;
-  const padBottom = 8;
-  const availH = Math.max(24, bubbleBottom - addonTop - padBottom);
-  const gap = n >= 3 ? 2 : ORDER_ADDON_GAP;
-  // 可用高度内均分，保证全部落在气泡内
+  const availH = Math.max(16, stickerBottom - stickerTop);
+  const gap = n >= 3 ? 1 : ORDER_ADDON_STICKER_GAP;
   const size = Math.min(
-    ORDER_ADDON_SIZE,
+    ORDER_ADDON_STICKER,
     Math.floor((availH - gap * (n - 1)) / n),
   );
   const totalH = n * size + (n - 1) * gap;
-  let y = addonTop + Math.max(0, (availH - totalH) / 2);
-  const markScale = checkScale * (size / ORDER_ADDON_SIZE);
+  let y = stickerTop + Math.max(0, (availH - totalH) / 2);
+  const markScale = checkScale * (size / ORDER_ADDON_STICKER);
 
   for (const id of addons) {
     const img = mgr._ensureMaterialImage(id);
@@ -608,6 +603,9 @@ function drawAddonIngredientsVertical(ctx, mgr, drinkId, addonCx, addonTop, bubb
   }
 }
 
+/**
+ * 先画气泡白底，再把成品/原料当作上层贴图叠上去
+ */
 function drawBubble(mgr, renderer, c, customerX, headTop) {
   const ctx = renderer.ctx;
   const active = getActiveOrderItem(c.order);
@@ -628,7 +626,7 @@ function drawBubble(mgr, renderer, c, customerX, headTop) {
   const cx = getBubbleCenterX(mgr, c, customerX);
   const bx = cx - bw / 2;
   const by = headTop - bh - ORDER_BUBBLE_GAP;
-  const layout = getOrderDrinkLayout(cx, by, bh, hasAddons);
+  const stickers = getOrderStickerLayout(cx, by, bh, hasAddons);
 
   let cupState = null;
   let cupFail = false;
@@ -640,11 +638,12 @@ function drawBubble(mgr, renderer, c, customerX, headTop) {
     cupState = mgr.getSelectedCupState() || null;
   }
 
+  // —— 底层：空白订单气泡 ——
   ctx.save();
   ctx.fillStyle = 'rgba(255,255,255,0.96)';
   ctx.strokeStyle = '#5a4030';
   ctx.lineWidth = 2;
-  const r = 14;
+  const r = 12;
   ctx.beginPath();
   ctx.moveTo(bx + r, by);
   ctx.arcTo(bx + bw, by, bx + bw, by + bh, r);
@@ -656,8 +655,8 @@ function drawBubble(mgr, renderer, c, customerX, headTop) {
   ctx.stroke();
 
   // 尾巴尖仍对准人物中心，气泡本体可左右外移
-  const tailBaseL = Math.min(cx - 8, customerX - 4);
-  const tailBaseR = Math.max(cx + 8, customerX + 4);
+  const tailBaseL = Math.min(cx - 7, customerX - 4);
+  const tailBaseR = Math.max(cx + 7, customerX + 4);
   ctx.beginPath();
   ctx.moveTo(tailBaseL, by + bh);
   ctx.lineTo(tailBaseR, by + bh);
@@ -669,25 +668,26 @@ function drawBubble(mgr, renderer, c, customerX, headTop) {
 
   if (reveal <= 0.01) return;
 
+  // —— 上层：成品 / 原料贴图仅在上半区；文字固定下半居中 ——
   const alpha = reveal * orderFade;
   const drinkImg = mgr._ensureDrinkImage(active.id);
-  drawDrinkInBubble(ctx, drinkImg, layout.drinkCx, layout.drinkCy, layout.maxW, layout.maxH, alpha);
-  const drinkName = getItem(active.id)?.name || active.name || '';
-  drawDrinkNameInBubble(
-    ctx,
-    drinkName,
-    layout.drinkCx,
-    layout.nameY,
-    layout.nameMaxW,
-    alpha,
-  );
+  drawDrinkSticker(ctx, drinkImg, stickers.drinkCx, stickers.drinkCy, stickers.maxW, stickers.maxH, alpha);
   if (hasAddons) {
-    drawAddonIngredientsVertical(
+    drawAddonStickersVertical(
       ctx, mgr, active.id,
-      layout.addonCx, layout.addonTop, by + bh - 4,
-      alpha, cupState, layout.checkScale, cupFail,
+      stickers.addonCx, stickers.stickerTop, stickers.stickerBottom,
+      alpha, cupState, stickers.checkScale, cupFail,
     );
   }
+  const drinkName = getItem(active.id)?.name || active.name || '';
+  drawDrinkNameSticker(
+    ctx,
+    drinkName,
+    stickers.nameCx,
+    stickers.nameY,
+    stickers.nameMaxW,
+    alpha,
+  );
 
   // 全部交齐：大气泡绿√
   if (success && checkProgress > 0.01) {
@@ -696,7 +696,7 @@ function drawBubble(mgr, renderer, c, customerX, headTop) {
     ctx.globalAlpha = reveal * Math.min(1, checkProgress * 1.4);
     ctx.translate(cx, by + bh / 2);
     ctx.scale(pop, pop);
-    ctx.font = 'bold 48px sans-serif';
+    ctx.font = 'bold 42px sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.lineWidth = 5;
@@ -779,7 +779,7 @@ function roundRectPath(ctx, x, y, w, h, radius) {
 // --- manager ---
 
 /**
- * 顾客层：绘制在 bgup 之上、bgdown 之下
+ * 顾客层：绘制在 bg 上半与 bgdown 之间
  *
  * 流程：定点出场(human1 渐显+轻晃+由远及近放大) → 说话气泡 2s → 等待 25s（倒计时）→ 离场
  * 生气路径：等待剩余 <5s 切 anger1，离场用 anger2
@@ -802,8 +802,6 @@ export class CustomerManager {
     /** 本局已刷出的顾客数（决定单杯/双杯） */
     this.spawnedCount = 0;
     this._spritesRequested = false;
-    /** @type {(() => Record<string, boolean>|null)|null} 当前选中杯已加原料 */
-    this.getSelectedCupState = null;
     /** @type {((slotIndex: number) => { cupState: Record<string, boolean>|null, isFail: boolean })|null} */
     this.getCupViewForSlot = null;
     this.reloadFromConfig(loadLayoutConfig());
@@ -1066,9 +1064,18 @@ export class CustomerManager {
     return this.slots.length - this.getFreeSlotCount();
   }
 
-  /** 正在等单（订单图标已展示）的顾客 */
+  /** 已有订单、可接杯的顾客（进场/说话/等待均可交，不必等倒计时） */
   getWaitingCustomers() {
-    return this.customers.filter(c => c.phase === 'wait' && !c.fulfilling);
+    return this.customers.filter(c => this.canAcceptDelivery(c));
+  }
+
+  /**
+   * 订单在生成时已定好：进场、说话、等待阶段都能收杯
+   * @param {object} c
+   */
+  canAcceptDelivery(c) {
+    if (!c || c.fulfilling || !c.order) return false;
+    return c.phase === 'enter' || c.phase === 'speak' || c.phase === 'wait';
   }
 
   /**
@@ -1079,9 +1086,7 @@ export class CustomerManager {
    */
   getMostUrgentSelectableTraySlot(isSlotOk) {
     const list = this.customers.filter((c) => (
-      (c.phase === 'wait' || c.phase === 'speak')
-      && !c.fulfilling
-      && c.order
+      this.canAcceptDelivery(c)
       && c.slotIndex != null
       && c.slotIndex >= 0
       && c.slotIndex <= 2
@@ -1126,7 +1131,7 @@ export class CustomerManager {
     return { x: bubbleCx - bw / 2, y: by, w: bw, h: bh + ORDER_BUBBLE_TAIL + 2, cx: bubbleCx, cy: by + bh / 2 };
   }
 
-  /** 点选等待中的顾客（可限定饮品 id：需仍缺这杯） */
+  /** 点选可接杯的顾客（进场/说话/等待；可限定饮品 id） */
   pickWaitingCustomerAt(px, py, drinkId = null) {
     const pad = 14;
     for (const c of this.getWaitingCustomers()) {
@@ -1142,7 +1147,7 @@ export class CustomerManager {
   }
 
   /**
-   * 用交付区商品完成订单里的一杯：优先最早等待的
+   * 用交付区商品完成订单里的一杯：优先最早可接的
    * @returns {object|null}
    */
   tryFulfillOrder(drinkId) {
@@ -1157,10 +1162,11 @@ export class CustomerManager {
 
   /**
    * 把一杯饮品交给指定顾客；双杯订单需交齐才离场
+   * 进场/说话阶段也可交（订单生成时已定好，不必等倒计时）
    * @returns {object|null}
    */
   tryFulfillCustomer(c, drinkId = null) {
-    if (!c || c.phase !== 'wait' || c.fulfilling) return null;
+    if (!this.canAcceptDelivery(c)) return null;
 
     const items = getOrderItems(c.order);
     if (!items.length) return null;
@@ -1172,9 +1178,21 @@ export class CustomerManager {
     if (drinkId && drinkId !== targetId) return null;
     if (!markOrderItemDelivered(c.order, targetId)) return null;
 
-    // 还有未交的：浮现下一单气泡，耐心倒计时不重置
+    // 还有未交的：进入/保持等待，浮现下一单；提前交单则从现在开始倒计时
     if (!isOrderComplete(c.order)) {
+      c.showBubble = true;
       c.bubbleReveal = 0;
+      c.speakOn = false;
+      c.sprite = SPRITES.idle;
+      c.flip = false;
+      c.alpha = 1;
+      c.enterScale = 1;
+      if (c.phase === 'enter' || c.phase === 'speak') {
+        c.phase = 'wait';
+        c.phaseT0 = performance.now();
+        c.remainMs = WAIT_MS;
+        c._lastTick = performance.now();
+      }
       this._ensureLoop();
       if (this.onFrame) this.onFrame();
       return c;
@@ -1189,6 +1207,9 @@ export class CustomerManager {
     c.checkProgress = 0;
     c.forceCalm = true;
     c.forceAngry = false;
+    c.speakOn = false;
+    c.alpha = 1;
+    c.enterScale = 1;
     c.phase = 'success';
     c.phaseT0 = performance.now();
     c._lastTick = performance.now();

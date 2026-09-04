@@ -1,15 +1,18 @@
-// 托盘杯子加料：water/milk 倾倒基底 + 货架原料飞入
-import { Toast } from '../ui/Toast.js';
+// 托盘杯子加料：拖动交互
+// - 倾倒液体（water/milk）：统一倾倒模组（以倒水位置为准）；拖动物本身不变，杯上独立渐显倒完渐隐
+// - 放入材料（tea 等）：拖到杯上，杯上方掉落一份小料并渐隐
 import { loadImage, getCachedImage } from '../resources/AssetCache.js';
-import { resolveDrinkFromCupState, resolveTrayCupVisualId, BASE_INGREDIENTS, FAIL_CUP_VISUAL } from '../config/GameConfig.js';
+import { resolveDrinkFromCupState, resolveTrayCupVisualId, FAIL_CUP_VISUAL, getCupToppingIds } from '../config/GameConfig.js';
 
 /** @typedef {'water' | 'tea' | 'sugar' | 'milk' | 'starsugar' | 'coffee' | 'baboo' | 'lemon' | 'scream'} BrewKind */
 
-/** 点击货架后飞向杯子的原料（不含 water / milk 基底） */
+/** 放入材料：杯上方下落渐隐（不含 water / milk） */
 const ADD_KINDS = ['tea', 'sugar', 'starsugar', 'coffee', 'baboo', 'lemon', 'scream'];
 
-/** 柜台倾倒基底：水壶 / 牛奶 */
+/** 倾倒液体模板：水 / 牛奶 */
 const BASE_POUR_KINDS = new Set(['water', 'milk']);
+/** 放入材料模板 */
+const DROP_KINDS = new Set(ADD_KINDS);
 
 /** 有独立飞行小料贴图 {kind}1.png 的原料（其余直接用罐子图） */
 const FLY_SPRITE_KINDS = new Set(['tea', 'sugar', 'starsugar', 'coffee', 'baboo', 'lemon']);
@@ -19,18 +22,6 @@ function flySpriteUrl(kind) {
   if (!FLY_SPRITE_KINDS.has(kind)) return null;
   return `./assets/item/${kind}1.png`;
 }
-
-const KIND_LABEL = {
-  water: '水',
-  tea: '茶叶',
-  sugar: '白糖',
-  milk: '牛奶',
-  starsugar: '星星糖',
-  coffee: '咖啡粉',
-  baboo: '珍珠',
-  lemon: '柠檬',
-  scream: '奶油',
-};
 
 const KIND_COLOR = {
   water: 'rgba(80, 170, 255, 0.85)',
@@ -56,32 +47,84 @@ const POUR_STREAM = {
   },
 };
 
-/** 货架原料：从罐子直线飞向杯内终点，飞行中渐隐，到点完全消失 */
-const ADD_FLY_MS = 380;
+/** 放入材料：在杯上方下落并渐隐 */
+const ADD_DROP_MS = 420;
+/** 下落距离（设计像素） */
+const ADD_DROP_FALL = 44;
+/** 按下后移动超过该像素，才抬起图层跟手（避免一点击就跳到最上层） */
+const DRAG_LIFT_PX = 10;
 /** 飞行小料相对 xx1.png 原图像素的缩放（180×150 → 约 50×42） */
 const ADD_FLY_SPRITE_SCALE = 0.28;
 /** 没有 xx1 时，退回罐子贴图的缩小比例 */
 const ADD_MAT_SCALE_RATIO = 0.42;
 
-/** 单杯倒水/倒奶阶段：移动 → 倾斜 → 出水 → 回正（已加速） */
-const WATER_PHASES = [
-  { name: 'move', duration: 170 },
-  { name: 'tilt', duration: 110 },
-  { name: 'pour', duration: 220 },
-  { name: 'untilt', duration: 90 },
-];
-const WATER_STEP_MS = WATER_PHASES.reduce((s, p) => s + p.duration, 0);
-const WATER_RETURN_MS = 150;
-const POUR_TILT_RAD = -0.62; // 壶嘴/瓶口在左上：逆时针倾斜
 /**
- * 倾倒口相对贴图中心（未旋转）
- * water.png 左上嘴尖实测约 (-0.48w, -0.30h)
- * milk.png 屋顶开口偏左上约 (-0.22w, -0.48h)
+ * 倾倒液体统一模组（以当前「倒水」为准）
+ * water / milk 共用同一套：时间轴、杯口落点、缩放、倾斜角
+ * 各素材只在 POUR_KIND_TWEAK 里微调壶嘴锚点 / 位移
  */
-const SPOUT_LOCAL = {
-  water: { x: -0.48, y: -0.30 },
-  milk: { x: -0.22, y: -0.48 },
+const POUR_MODULE = {
+  /** 相对货架原尺寸 */
+  scale: 0.52,
+  /** 水流落点相对杯宽（中偏右） */
+  tipXRatio: 0.64,
+  /** 落点相对杯顶的偏移 */
+  tipYOffset: -2,
+  /** 倾倒倾斜角（逆时针） */
+  tiltRad: -0.62,
+  /** 标杆壶嘴：相对贴图中心（water.png） */
+  spout: { x: -0.48, y: -0.30 },
 };
+
+/**
+ * 单杯倾倒演出时间轴（水/奶共用）
+ * 渐显 → 倾斜 → 出水 → 回正 → 渐隐
+ */
+const CUP_POUR_PHASES = [
+  { name: 'fadeIn', duration: 180 },
+  { name: 'tilt', duration: 150 },
+  { name: 'pour', duration: 320 },
+  { name: 'untilt', duration: 140 },
+  { name: 'fadeOut', duration: 220 },
+];
+const CUP_POUR_MS = CUP_POUR_PHASES.reduce((s, p) => s + p.duration, 0);
+
+/**
+ * 各液体相对统一模组的微调（只改素材差异）
+ * @type {Record<string, {
+ *   spout?: { x: number, y: number },
+ *   tipXNudge?: number,
+ *   tipYNudge?: number,
+ *   scaleMul?: number,
+ *   tiltRad?: number,
+ * }>}
+ */
+const POUR_KIND_TWEAK = {
+  water: {
+    // 标杆：零微调
+  },
+  milk: {
+    // 牛奶盒开口与水壶不同，只改壶嘴锚点，落点仍用水的标准
+    spout: { x: -0.22, y: -0.48 },
+    tipXNudge: 0,
+    tipYNudge: 0,
+    scaleMul: 1,
+  },
+};
+
+/** @param {'water'|'milk'|string} kind */
+function getPourProfile(kind) {
+  const t = POUR_KIND_TWEAK[kind] || {};
+  return {
+    scale: POUR_MODULE.scale * (t.scaleMul ?? 1),
+    tipXRatio: POUR_MODULE.tipXRatio,
+    tipYOffset: POUR_MODULE.tipYOffset,
+    tipXNudge: t.tipXNudge ?? 0,
+    tipYNudge: t.tipYNudge ?? 0,
+    tiltRad: t.tiltRad ?? POUR_MODULE.tiltRad,
+    spout: t.spout || POUR_MODULE.spout,
+  };
+}
 
 function emptyCupState() {
   /** @type {{ water: boolean, tea: boolean, sugar: boolean, milk: boolean, starsugar: boolean, coffee: boolean, baboo: boolean, lemon: boolean, scream: boolean }} */
@@ -100,7 +143,7 @@ function lerp(a, b, t) {
 
 /** 倾斜后倾倒口相对壶身中心的屏幕偏移 */
 function spoutOffset(w, h, tilt, kind = 'water') {
-  const ratio = SPOUT_LOCAL[kind] || SPOUT_LOCAL.water;
+  const ratio = getPourProfile(kind).spout;
   const lx = ratio.x * w;
   const ly = ratio.y * h;
   const c = Math.cos(tilt);
@@ -121,13 +164,13 @@ function resolveTrayCupVisual(st, difficultyTier = 3) {
   return resolveTrayCupVisualId(st, difficultyTier);
 }
 
-function waterPhaseAt(elapsed) {
+function cupPourPhaseAt(elapsed) {
   let t = elapsed;
-  for (const p of WATER_PHASES) {
+  for (const p of CUP_POUR_PHASES) {
     if (t < p.duration) return { name: p.name, localT: t / p.duration, elapsed };
     t -= p.duration;
   }
-  const last = WATER_PHASES[WATER_PHASES.length - 1];
+  const last = CUP_POUR_PHASES[CUP_POUR_PHASES.length - 1];
   return { name: last.name, localT: 1, elapsed };
 }
 
@@ -136,7 +179,7 @@ export class CupBrew {
    * @param {import('./WorkAreas.js').WorkAreas} workAreas
    * @param {(() => void)|null} onFrame
    * @param {{
-   *   waterProp?: import('./WaterProp.js').WaterProp|null,
+   *   waterProp?: import('./StaticProp.js').StaticProp|null,
    *   milkProp?: import('./StaticProp.js').StaticProp|null,
    *   materialProps?: Record<string, import('./StaticProp.js').StaticProp|null>,
    * }} [deps]
@@ -152,15 +195,38 @@ export class CupBrew {
     this.flyImages = {};
     /** @type {ReturnType<typeof emptyCupState>[]} */
     this.cupState = [emptyCupState(), emptyCupState(), emptyCupState()];
-    /** @type {object|null} */
-    this.activeAnim = null;
-    /** @type {object[]} */
-    this.queue = [];
-    this._toast = new Toast();
     /** 倒水时水壶原位隐藏 */
     this.hideWaterHome = false;
     /** 倒奶时牛奶原位隐藏 */
     this.hideMilkHome = false;
+    /** 拖放入材料时，货架原位隐藏的 kind；null 表示不隐藏 */
+    this.hideMaterialKind = null;
+    /**
+     * 拖动加料（倾倒 / 放入共用拖动手势）
+     * mode: 'pour' 进入杯区触发杯上倒水演出 | 'drop' 杯上方下落一份
+     * @type {{
+     *   active: boolean,
+     *   mode: 'pour'|'drop',
+     *   kind: BrewKind,
+     *   x: number,
+     *   y: number,
+     *   grabDX: number,
+     *   grabDY: number,
+     *   hoverSlot: number,
+     *   appliedSlots: Set<number>,
+     *   w: number,
+     *   h: number,
+     *   img: HTMLImageElement|null,
+     * }|null}
+     */
+    this._drag = null;
+    /** @type {object[]} 杯上方下落渐隐的小料动画（可多段并行） */
+    this._dropAnims = [];
+    /**
+     * 杯上方倒水/倒奶演出（每杯一条，互不影响）
+     * @type {{ kind: 'water'|'milk', slotIndex: number, t0: number, w: number, h: number, img: HTMLImageElement|null }[]}
+     */
+    this._pourAnims = [];
     /** @type {(() => number)|null} 当前难度档 0～3 */
     this.getDifficultyTier = typeof deps.getDifficultyTier === 'function'
       ? deps.getDifficultyTier
@@ -168,6 +234,29 @@ export class CupBrew {
     /** @type {((slotIndex: number, failed: boolean) => void)|null} 配错/扔掉回调 */
     this.onSlotBrewFail = null;
     this._loadFlyImages();
+  }
+
+  get isDraggingIngredient() {
+    return !!this._drag?.active;
+  }
+
+  /** 已真正抬起跟手（超过移动阈值），才会改图层 */
+  get isIngredientDragLifted() {
+    return !!this._drag?.active && !!this._drag.lifted;
+  }
+
+  get hasDropAnims() {
+    return this._dropAnims.length > 0;
+  }
+
+  get hasPourAnims() {
+    return this._pourAnims.length > 0;
+  }
+
+  /** 指定托盘格是否正在播放倾倒液体演出 */
+  isSlotPouring(slotIndex) {
+    if (slotIndex < 0 || slotIndex > 2) return false;
+    return this._pourAnims.some((a) => a.slotIndex === slotIndex);
   }
 
   /** 预载各原料的飞行小料贴图（xx1.png） */
@@ -206,28 +295,57 @@ export class CupBrew {
 
   resetPlay() {
     this.cupState = [emptyCupState(), emptyCupState(), emptyCupState()];
-    this.activeAnim = null;
-    this.queue = [];
+    this._drag = null;
+    this._dropAnims = [];
+    this._pourAnims = [];
     this.hideWaterHome = false;
     this.hideMilkHome = false;
-    this._toast.clear();
-  }
-
-  /** 玩法短提示（托盘满、未选中杯等） */
-  showHint(text) {
-    this._toast.show(text, this.onFrame, { y0: 520 });
+    this.hideMaterialKind = null;
   }
 
   clearSlot(slotIndex) {
     if (slotIndex < 0 || slotIndex > 2) return;
     this.cupState[slotIndex] = emptyCupState();
-    this.queue = this.queue.filter(q => q.slotIndex !== slotIndex);
-    if (this.activeAnim?.slotIndex === slotIndex && !this.activeAnim.returnHome) {
-      this.activeAnim = null;
-    }
+    this._pourAnims = this._pourAnims.filter(a => a.slotIndex !== slotIndex);
+    this._dropAnims = this._dropAnims.filter(a => a.slotIndex !== slotIndex);
     // 扔掉重来：清空勾/叉，客人消气
     if (typeof this.onSlotBrewFail === 'function') {
       this.onSlotBrewFail(slotIndex, false);
+    }
+  }
+
+  /**
+   * 交换两格杯子的配方内容与外观（两格都必须已有杯、且未在飞交）
+   * @param {number} a
+   * @param {number} b
+   * @returns {boolean}
+   */
+  swapSlots(a, b) {
+    if (a === b || a < 0 || b < 0 || a > 2 || b > 2) return false;
+    if (!this.workAreas.placedSlots[a] || !this.workAreas.placedSlots[b]) return false;
+    if (this.workAreas.deliveringSlots[a] || this.workAreas.deliveringSlots[b]) return false;
+    // 任一杯正在倾倒：禁止交换
+    if (this.isSlotPouring(a) || this.isSlotPouring(b)) return false;
+
+    const tmp = this.cupState[a];
+    this.cupState[a] = this.cupState[b];
+    this.cupState[b] = tmp;
+
+    this._remapAnimSlotIndex(a, b);
+    this._syncSlotVisual(a);
+    this._syncSlotVisual(b);
+    if (this.onFrame) this.onFrame();
+    return true;
+  }
+
+  /** 把进行中的加料动画 slotIndex 在 a↔b 之间对调 */
+  _remapAnimSlotIndex(a, b) {
+    const map = (i) => (i === a ? b : (i === b ? a : i));
+    for (const anim of this._pourAnims) {
+      anim.slotIndex = map(anim.slotIndex);
+    }
+    for (const anim of this._dropAnims) {
+      anim.slotIndex = map(anim.slotIndex);
     }
   }
 
@@ -240,7 +358,185 @@ export class CupBrew {
   }
 
   get isBusy() {
-    return !!this.activeAnim || this.queue.length > 0;
+    // 杯上倒水演出不锁操作；仅拖材料时暂挡其它点按
+    return this.isDraggingIngredient;
+  }
+
+  /**
+   * 开始拖材料：跟手指走；扫过杯子即加料（不必松手）
+   * - water/milk → 倾倒液体模板（杯上独立倒水演出）
+   * - tea 等 → 放入材料模板（杯上方下落渐隐）
+   * @param {BrewKind} kind
+   * @param {number} px
+   * @param {number} py
+   */
+  beginDragIngredient(kind, px, py) {
+    if (this.isDraggingIngredient) return true;
+
+    const isPour = BASE_POUR_KINDS.has(kind);
+    const isDrop = DROP_KINDS.has(kind);
+    if (!isPour && !isDrop) return false;
+
+    const home = isPour ? this._baseHome(kind) : this._materialHome(kind);
+    this._drag = {
+      active: true,
+      lifted: false,
+      mode: isPour ? 'pour' : 'drop',
+      kind,
+      x: home.cx,
+      y: home.cy,
+      startX: px,
+      startY: py,
+      grabDX: home.cx - px,
+      grabDY: home.cy - py,
+      hoverSlot: -1,
+      appliedSlots: new Set(),
+      w: home.w,
+      h: home.h,
+      img: home.img || null,
+    };
+    // 未抬起前不隐藏原位，保持原本图层
+    if (this.onFrame) this.onFrame();
+    return true;
+  }
+
+  /**
+   * 拖动中：超过阈值才抬层跟手；进入杯热区立刻加料
+   * @param {number} px
+   * @param {number} py
+   */
+  moveDragIngredient(px, py) {
+    const d = this._drag;
+    if (!d?.active) return false;
+
+    if (!d.lifted) {
+      const dx = px - d.startX;
+      const dy = py - d.startY;
+      if (dx * dx + dy * dy < DRAG_LIFT_PX * DRAG_LIFT_PX) {
+        return true;
+      }
+      d.lifted = true;
+      if (d.kind === 'water') this.hideWaterHome = true;
+      else if (d.kind === 'milk') this.hideMilkHome = true;
+      else this.hideMaterialKind = d.kind;
+    }
+
+    d.x = px + d.grabDX;
+    d.y = py + d.grabDY;
+
+    let slot = this.workAreas.pickPlacedCup(px, py);
+    if (slot < 0) slot = this.workAreas.pickPlacedCup(d.x, d.y);
+
+    d.hoverSlot = slot;
+
+    if (slot < 0) return true;
+
+    const st = this.cupState[slot] || emptyCupState();
+
+    if (d.mode === 'pour') {
+      // 拖动手柄本身不倾斜；可加时立刻写入杯态，并触发该杯独立倒水演出
+      if (!this._canApplyIngredient(d.kind, st) || d.appliedSlots.has(slot)) return true;
+      st[d.kind] = true;
+      this.cupState[slot] = st;
+      d.appliedSlots.add(slot);
+      this._syncSlotVisual(slot);
+      this._spawnCupPourAnim(d.kind, slot);
+      return true;
+    }
+
+    // 放入材料：不倾斜罐子；进入可加杯即加并播下落
+    if (this._canApplyIngredient(d.kind, st) && !d.appliedSlots.has(slot)) {
+      st[d.kind] = true;
+      this.cupState[slot] = st;
+      d.appliedSlots.add(slot);
+      this._syncSlotVisual(slot);
+      this._spawnCupDropAnim(d.kind, slot);
+    }
+    return true;
+  }
+
+  /** 松手：材料回原位 */
+  endDragIngredient() {
+    if (!this._drag?.active) return false;
+    const kind = this._drag.kind;
+    this._drag = null;
+    if (kind === 'water') this.hideWaterHome = false;
+    else if (kind === 'milk') this.hideMilkHome = false;
+    else if (this.hideMaterialKind === kind) this.hideMaterialKind = null;
+    if (this.onFrame) this.onFrame();
+    return true;
+  }
+
+  /** 是否还能把该材料加进这杯（不强制顺序；水/奶可同杯，各自只能加一次） */
+  _canApplyIngredient(kind, st) {
+    if (st[kind]) return false;
+    if (BASE_POUR_KINDS.has(kind) || DROP_KINDS.has(kind)) return true;
+    return false;
+  }
+
+  /** 货架材料原位（拖动手柄用罐子本体） */
+  _materialHome(kind) {
+    const prop = this._getMaterialProp(kind);
+    const fallback = { cx: 160, cy: 464, w: 56, h: 70, img: null, scale: 0.44 };
+    const pos = prop?.positions?.[0];
+    if (!prop || !pos) {
+      return { ...fallback, img: this._getFlyImage(kind) };
+    }
+    const item = prop.getScreen(pos);
+    return {
+      cx: pos.x,
+      cy: pos.y,
+      scale: prop.getScale(pos),
+      w: item.w,
+      h: item.h,
+      img: prop.image,
+    };
+  }
+
+  /**
+   * 在杯口上方生成一份下落渐隐小料
+   * @param {BrewKind} kind
+   * @param {number} slotIndex
+   */
+  _spawnCupDropAnim(kind, slotIndex) {
+    const cup = this.workAreas.getPlacedCupScreen(slotIndex);
+    const src = this._addSource(kind);
+    const cx = cup ? cup.x + cup.w * 0.5 : src.cx;
+    const y0 = cup ? cup.y - 6 : src.cy;
+    const y1 = cup ? cup.y + cup.h * 0.32 : y0 + ADD_DROP_FALL;
+    this._dropAnims.push({
+      kind,
+      slotIndex,
+      cx,
+      y0,
+      y1,
+      w: src.w,
+      h: src.h,
+      img: src.img,
+      t0: performance.now(),
+    });
+  }
+
+  /**
+   * 在指定杯上方生成独立倒水/倒奶演出（渐显→倒→渐隐）
+   * @param {'water'|'milk'} kind
+   * @param {number} slotIndex
+   */
+  _spawnCupPourAnim(kind, slotIndex) {
+    if (slotIndex < 0 || slotIndex > 2) return;
+    if (this._pourAnims.some((a) => a.slotIndex === slotIndex)) return;
+    const home = this._baseHome(kind);
+    const prop = kind === 'milk' ? this.milkProp : this.waterProp;
+    const img = home.img || prop?.image || null;
+    const profile = getPourProfile(kind);
+    this._pourAnims.push({
+      kind,
+      slotIndex,
+      t0: performance.now(),
+      w: home.w * profile.scale,
+      h: home.h * profile.scale,
+      img,
+    });
   }
 
   _getMaterialProp(kind) {
@@ -259,8 +555,8 @@ export class CupBrew {
     const visual = resolveTrayCupVisual(st, this._difficultyTier());
     const prev = this.workAreas.slotVisual?.[slotIndex];
     this.workAreas.setSlotVisual(slotIndex, visual);
+    this.workAreas.setSlotToppings(slotIndex, getCupToppingIds(st));
     if (visual === FAIL_CUP_VISUAL && prev !== FAIL_CUP_VISUAL) {
-      this._toast.show('失误啦，拖到下方丢掉吧', this.onFrame, { y0: 520 });
       if (typeof this.onSlotBrewFail === 'function') {
         this.onSlotBrewFail(slotIndex, true);
       }
@@ -277,112 +573,6 @@ export class CupBrew {
       if (!this.workAreas.placedSlots[i]) continue;
       this._syncSlotVisual(i);
     }
-  }
-
-  /**
-   * 点一次只给「当前选中」且还没加过该材料的杯子加料
-   * @param {BrewKind} kind
-   */
-  tryApply(kind) {
-    const slots = this.getOccupiedSlots();
-    if (!slots.length) {
-      this._toast.show('请先在托盘上放置杯子', this.onFrame, { y0: 520 });
-      return false;
-    }
-    if (this.isBusy) return false;
-
-    const selected = this.workAreas.selectedSlot;
-    if (selected < 0 || !this.workAreas.placedSlots[selected]) {
-      this._toast.show('请先选中一个杯子', this.onFrame, { y0: 520 });
-      return false;
-    }
-
-    const slotIndex = selected;
-    const st = this.cupState[slotIndex] || emptyCupState();
-    if (st[kind]) {
-      const tip = kind === 'water'
-        ? '这杯已经加过水'
-        : `这杯已经加过${KIND_LABEL[kind]}`;
-      this._toast.show(tip, this.onFrame, { y0: 520 });
-      return false;
-    }
-
-    // 水 / 牛奶 = 基底：空杯必须先选其一；两种基底不能混加
-    const isBase = BASE_INGREDIENTS.has(kind);
-    const hasWater = !!st.water;
-    const hasMilk = !!st.milk;
-    const hasBase = hasWater || hasMilk;
-    if (isBase) {
-      if (hasBase) {
-        const tip = hasWater
-          ? '这杯已经是水基底，不能再加牛奶'
-          : '这杯已经是牛奶基底，不能再加水';
-        this._toast.show(tip, this.onFrame, { y0: 520 });
-        return false;
-      }
-    } else if (!hasBase) {
-      this._toast.show('请先加水或牛奶作为基底', this.onFrame, { y0: 520 });
-      return false;
-    }
-
-    if (BASE_POUR_KINDS.has(kind)) {
-      this._enqueueBasePour(kind, slotIndex);
-    } else {
-      const src = this._addSource(kind);
-      const cup = this.workAreas.getPlacedCupScreen(slotIndex);
-      const toX = cup ? cup.x + cup.w * 0.5 : src.cx;
-      const toY = cup ? cup.y + cup.h * 0.38 : src.cy + 100;
-      this.queue.push({
-        kind,
-        slotIndex,
-        fromX: src.cx,
-        fromY: src.cy,
-        toX,
-        toY,
-        matW: src.w,
-        matH: src.h,
-        img: src.img,
-      });
-    }
-
-    this._startNext(performance.now());
-    if (this.onFrame) this.onFrame();
-    return true;
-  }
-
-  /**
-   * 排队：倾倒 → 回位（水壶 / 牛奶）
-   * @param {'water'|'milk'} kind
-   * @param {number} slotIndex
-   */
-  _enqueueBasePour(kind, slotIndex) {
-    const home = this._baseHome(kind);
-    const target = this._pourTarget(slotIndex, home.w, home.h, kind);
-    const common = {
-      kind,
-      fromX: home.cx,
-      fromY: home.cy,
-      toX: target.x,
-      toY: target.y,
-      tipX: target.tipX,
-      tipY: target.tipY,
-      homeX: home.cx,
-      homeY: home.cy,
-      scale: home.scale,
-      w: home.w,
-      h: home.h,
-    };
-    this.queue.push({ ...common, slotIndex });
-    this.queue.push({
-      ...common,
-      slotIndex: -1,
-      returnHome: true,
-      fromX: target.x,
-      fromY: target.y,
-      toX: home.cx,
-      toY: home.cy,
-    });
-    this._setHideBaseHome(kind, true);
   }
 
   /** @param {'water'|'milk'} kind */
@@ -411,8 +601,11 @@ export class CupBrew {
   }
 
   _clearHideBaseHomes() {
+    // 拖动进行中原位必须继续隐藏
+    if (this.isDraggingIngredient) return;
     this.hideWaterHome = false;
     this.hideMilkHome = false;
+    this.hideMaterialKind = null;
   }
 
   /**
@@ -448,48 +641,22 @@ export class CupBrew {
   }
 
   /**
-   * 壶身停在杯子右上方；倾斜/倒水时壶嘴尖钉在杯口正中（绕嘴旋转）
+   * 杯上倾倒落点：统一用水的标准位置，素材仅做 nudge 微调
    * @param {number} slotIndex
-   * @param {number} [w]
-   * @param {number} [h]
+   * @param {number} [_w]
+   * @param {number} [_h]
    * @param {'water'|'milk'} [kind]
    */
-  _pourTarget(slotIndex, w = 110, h = 125, kind = 'water') {
+  _cupPourTarget(slotIndex, _w, _h, kind = 'water') {
     const cup = this.workAreas.getPlacedCupScreen(slotIndex);
+    const profile = getPourProfile(kind);
     if (!cup) {
-      return { x: 230, y: 520, tipX: 195, tipY: 500 };
+      return { tipX: 210, tipY: 500 };
     }
-    const tipX = cup.x + cup.w * 0.5;
-    const tipY = cup.y - 4;
-    const upright = spoutOffset(w, h, 0, kind);
     return {
-      tipX,
-      tipY,
-      x: tipX - upright.dx,
-      y: tipY - upright.dy,
+      tipX: cup.x + cup.w * profile.tipXRatio + profile.tipXNudge,
+      tipY: cup.y + profile.tipYOffset + profile.tipYNudge,
     };
-  }
-
-  _stepDuration(anim) {
-    if (BASE_POUR_KINDS.has(anim.kind)) {
-      if (anim.returnHome) return WATER_RETURN_MS;
-      return WATER_STEP_MS;
-    }
-    return ADD_FLY_MS;
-  }
-
-  _startNext(now) {
-    if (this.activeAnim || !this.queue.length) {
-      if (!this.activeAnim && !this.queue.length) this._clearHideBaseHomes();
-      return;
-    }
-    const next = this.queue.shift();
-    if (!next.returnHome && next.slotIndex >= 0 && !this.workAreas.placedSlots[next.slotIndex]) {
-      this._startNext(now);
-      return;
-    }
-    this.activeAnim = { ...next, t0: now };
-    if (BASE_POUR_KINDS.has(next.kind)) this._setHideBaseHome(next.kind, true);
   }
 
   /**
@@ -497,134 +664,158 @@ export class CupBrew {
    * @returns {boolean}
    */
   tick(now = performance.now()) {
-    let need = this._toast.active;
-    if (!this.activeAnim) {
-      if (this.queue.length) {
-        this._startNext(now);
-        need = true;
-      } else {
-        this._clearHideBaseHomes();
-      }
-      return need;
+    let need = this.isDraggingIngredient;
+
+    if (this._dropAnims.length) {
+      this._dropAnims = this._dropAnims.filter((a) => now - a.t0 < ADD_DROP_MS);
+      if (this._dropAnims.length) need = true;
     }
-    const dur = this._stepDuration(this.activeAnim);
-    if (now - this.activeAnim.t0 >= dur) {
-      const anim = this.activeAnim;
-      if (!anim.returnHome && anim.slotIndex >= 0 && this.workAreas.placedSlots[anim.slotIndex]) {
-        const st = this.cupState[anim.slotIndex] || emptyCupState();
-        if (BASE_POUR_KINDS.has(anim.kind)) {
-          st[anim.kind] = true;
-        } else if (ADD_KINDS.includes(anim.kind)) {
-          st[anim.kind] = true;
-        }
-        this.cupState[anim.slotIndex] = st;
-        this._syncSlotVisual(anim.slotIndex);
-      }
-      this.activeAnim = null;
-      this._startNext(now);
-      need = true;
+
+    if (this._pourAnims.length) {
+      this._pourAnims = this._pourAnims.filter((a) => now - a.t0 < CUP_POUR_MS);
+      if (this._pourAnims.length) need = true;
     }
-    return true;
+
+    if (!this.isDraggingIngredient) this._clearHideBaseHomes();
+    return need;
   }
 
   draw(renderer) {
-    this._toast.draw(renderer);
-    if (!this.activeAnim) return;
-    if (BASE_POUR_KINDS.has(this.activeAnim.kind)) {
-      // 靠近杯子时再画本体；靠近货架时由 drawBehindMaterials 画，避免盖住柠檬等
-      const pose = this._basePourPose();
-      if (pose && !this._baseBehindMaterials(pose.cy)) {
-        this._drawBaseVessel(renderer, pose);
-      }
-      if (pose?.pouring) this._drawBaseStream(renderer, pose);
-      return;
+    // 各杯独立倒水演出
+    this._drawCupPourAnims(renderer);
+    // 杯上方下落小料（可与拖动同时存在）
+    this._drawDropAnims(renderer);
+    // 拖动手柄改由 drawDragOverlay 画在飞杯之上
+  }
+
+  /** 拖动中的材料：仅抬起后画在飞杯之上 */
+  drawDragOverlay(renderer) {
+    if (this.isIngredientDragLifted) {
+      this._drawIngredientDrag(renderer);
     }
-    this._drawMaterialAdd(renderer);
+  }
+
+  /** 拖动中的罐子/水壶：始终正立跟手，不倾斜、不出水 */
+  _drawIngredientDrag(renderer) {
+    const d = this._drag;
+    if (!d?.active) return;
+    const img = d.img;
+    if (!img || !img.complete || img.naturalWidth <= 0) return;
+    const ctx = renderer.ctx;
+    ctx.save();
+    ctx.drawImage(img, d.x - d.w / 2, d.y - d.h / 2, d.w, d.h);
+    ctx.restore();
+  }
+
+  /** 杯上方：一份小料下落并渐隐消失 */
+  _drawDropAnims(renderer) {
+    if (!this._dropAnims.length) return;
+    const ctx = renderer.ctx;
+    const now = performance.now();
+    for (const a of this._dropAnims) {
+      const t = Math.min(1, (now - a.t0) / ADD_DROP_MS);
+      const fall = 1 - (1 - t) * (1 - t); // easeOutQuad
+      const cy = lerp(a.y0, a.y1, fall);
+      const alpha = 1 - t;
+      const img = a.img;
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, alpha);
+      if (img && img.complete && img.naturalWidth > 0) {
+        ctx.drawImage(img, a.cx - a.w / 2, cy - a.h / 2, a.w, a.h);
+      } else {
+        ctx.fillStyle = KIND_COLOR[a.kind] || '#fff';
+        ctx.beginPath();
+        ctx.ellipse(a.cx, cy, a.w * 0.35, a.h * 0.28, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
   }
 
   /**
-   * 画在货架原料之前：水壶/牛奶还在货架侧时保持与原位相同的前后关系
+   * 杯上方倒水演出：渐显 → 倾斜出水 → 回正 → 渐隐（多杯并行）
    */
-  drawBehindMaterials(renderer) {
-    if (!this.activeAnim || !BASE_POUR_KINDS.has(this.activeAnim.kind)) return;
-    const pose = this._basePourPose();
-    if (!pose || !this._baseBehindMaterials(pose.cy)) return;
-    this._drawBaseVessel(renderer, pose);
-  }
-
-  /** 设计坐标 y 越大越靠下；靠下时压在柠檬等货架原料下面 */
-  _baseBehindMaterials(cy) {
-    return cy >= 400;
+  _drawCupPourAnims(renderer) {
+    if (!this._pourAnims.length) return;
+    const now = performance.now();
+    for (const a of this._pourAnims) {
+      const pose = this._cupPourPose(a, now);
+      if (!pose) continue;
+      this._drawBaseVessel(renderer, pose);
+      if (pose.pouring) this._drawBaseStream(renderer, pose);
+    }
   }
 
   /**
-   * @returns {{ kind: string, cx: number, cy: number, tilt: number, pouring: boolean, pourT: number, tipX: number, tipY: number, w: number, h: number, img: HTMLImageElement, slotIndex: number }|null}
+   * @param {{ kind: 'water'|'milk', slotIndex: number, t0: number, w: number, h: number, img: HTMLImageElement|null }} anim
+   * @param {number} now
    */
-  _basePourPose() {
-    const anim = this.activeAnim;
-    if (!anim || !BASE_POUR_KINDS.has(anim.kind)) return null;
+  _cupPourPose(anim, now) {
     const kind = anim.kind;
+    const profile = getPourProfile(kind);
     const prop = kind === 'milk' ? this.milkProp : this.waterProp;
-    const img = prop?.image;
+    const img = (anim.img?.complete && anim.img.naturalWidth > 0)
+      ? anim.img
+      : prop?.image;
     if (!img || !img.complete || img.naturalWidth <= 0) return null;
 
-    const now = performance.now();
-    const elapsed = now - anim.t0;
-    const w = anim.w || img.naturalWidth * (anim.scale || 0.55);
-    const h = anim.h || img.naturalHeight * (anim.scale || 0.55);
-    const tipX = anim.tipX ?? anim.toX;
-    const tipY = anim.tipY ?? anim.toY;
+    const w = anim.w;
+    const h = anim.h;
+    const target = this._cupPourTarget(anim.slotIndex, w, h, kind);
+    const tipX = target.tipX;
+    const tipY = target.tipY;
+    const phase = cupPourPhaseAt(now - anim.t0);
+    const lt = easeInOut(Math.min(1, phase.localT));
+    const tiltRad = profile.tiltRad;
 
-    let cx;
-    let cy;
     let tilt = 0;
     let pouring = false;
     let pourT = 0;
+    let alpha = 1;
 
-    if (anim.returnHome) {
-      const t = easeInOut(Math.min(1, elapsed / WATER_RETURN_MS));
-      const upright = spoutOffset(w, h, 0, kind);
-      const startX = tipX - upright.dx;
-      const startY = tipY - upright.dy;
-      cx = lerp(startX, anim.toX, t);
-      cy = lerp(startY, anim.toY, t);
+    if (phase.name === 'fadeIn') {
       tilt = 0;
+      alpha = lt;
+    } else if (phase.name === 'tilt') {
+      tilt = lerp(0, tiltRad, lt);
+      alpha = 1;
+    } else if (phase.name === 'pour') {
+      tilt = tiltRad;
+      pouring = true;
+      pourT = phase.localT;
+      alpha = 1;
+    } else if (phase.name === 'untilt') {
+      tilt = lerp(tiltRad, 0, lt);
+      alpha = 1;
     } else {
-      const phase = waterPhaseAt(elapsed);
-      const lt = easeInOut(Math.min(1, phase.localT));
-      if (phase.name === 'move') {
-        cx = lerp(anim.fromX, anim.toX, lt);
-        cy = lerp(anim.fromY, anim.toY, lt);
-        tilt = 0;
-      } else if (phase.name === 'tilt') {
-        tilt = lerp(0, POUR_TILT_RAD, lt);
-        const off = spoutOffset(w, h, tilt, kind);
-        cx = tipX - off.dx;
-        cy = tipY - off.dy;
-      } else if (phase.name === 'pour') {
-        tilt = POUR_TILT_RAD;
-        const off = spoutOffset(w, h, tilt, kind);
-        cx = tipX - off.dx;
-        cy = tipY - off.dy;
-        pouring = true;
-        pourT = phase.localT;
-      } else {
-        tilt = lerp(POUR_TILT_RAD, 0, lt);
-        const off = spoutOffset(w, h, tilt, kind);
-        cx = tipX - off.dx;
-        cy = tipY - off.dy;
-      }
+      tilt = 0;
+      alpha = 1 - lt;
     }
 
+    const off = spoutOffset(w, h, tilt, kind);
     return {
-      kind, cx, cy, tilt, pouring, pourT, tipX, tipY, w, h, img,
+      kind,
+      cx: tipX - off.dx,
+      cy: tipY - off.dy,
+      tilt,
+      pouring,
+      pourT,
+      tipX,
+      tipY,
+      w,
+      h,
+      img,
       slotIndex: anim.slotIndex,
+      alpha,
     };
   }
 
   _drawBaseVessel(renderer, pose) {
     const ctx = renderer.ctx;
     ctx.save();
+    if (pose.alpha != null && pose.alpha < 1) {
+      ctx.globalAlpha = Math.max(0, Math.min(1, pose.alpha));
+    }
     ctx.translate(pose.cx, pose.cy);
     ctx.rotate(pose.tilt);
     ctx.drawImage(pose.img, -pose.w / 2, -pose.h / 2, pose.w, pose.h);
@@ -637,65 +828,29 @@ export class CupBrew {
     const colors = POUR_STREAM[kind] || POUR_STREAM.water;
     const cup = this.workAreas.getPlacedCupScreen(slotIndex);
     const endX = tipX;
-    const endY = cup ? cup.y + cup.h * 0.18 : tipY + 40;
+    const endY = cup ? cup.y + cup.h * 0.14 : tipY + 28;
     const streamT = Math.min(1, pourT * 1.5);
+    const alpha = pose.alpha != null ? Math.max(0, Math.min(1, pose.alpha)) : 1;
     ctx.save();
+    ctx.globalAlpha = alpha * 0.9;
     ctx.strokeStyle = colors.stroke;
-    ctx.lineWidth = 3.5 + Math.sin(pourT * Math.PI * 6) * 0.8;
+    // 细流：配合缩小后的牛奶盒/水壶
+    ctx.lineWidth = 1.4 + Math.sin(pourT * Math.PI * 6) * 0.25;
     ctx.lineCap = 'round';
     ctx.beginPath();
-    ctx.moveTo(tipX, tipY + 2);
-    ctx.lineTo(endX, lerp(tipY + 2, endY, streamT));
+    ctx.moveTo(tipX, tipY + 1);
+    ctx.lineTo(endX, lerp(tipY + 1, endY, streamT));
     ctx.stroke();
-    if (streamT > 0.55 && cup) {
+    if (streamT > 0.6 && cup) {
       ctx.fillStyle = colors.splash;
-      for (let i = 0; i < 4; i++) {
+      for (let i = 0; i < 3; i++) {
         const a = pourT * 8 + i;
         ctx.beginPath();
-        ctx.arc(endX + Math.cos(a) * 5, endY + 2 + (i % 2) * 3, 2, 0, Math.PI * 2);
+        ctx.arc(endX + Math.cos(a) * 2.5, endY + 1 + (i % 2) * 1.5, 1.1, 0, Math.PI * 2);
         ctx.fill();
       }
     }
     ctx.restore();
-  }
-
-  _drawMaterialAdd(renderer) {
-    const anim = this.activeAnim;
-    const img = anim.img || this._getFlyImage(anim.kind);
-    const now = performance.now();
-    const t = Math.min(1, (now - anim.t0) / ADD_FLY_MS);
-    const eased = easeInOut(t);
-
-    const cx = lerp(anim.fromX, anim.toX, eased);
-    const cy = lerp(anim.fromY, anim.toY, eased);
-    const alpha = 1 - t;
-    const w = anim.matW || 40;
-    const h = anim.matH || 50;
-
-    const ctx = renderer.ctx;
-    ctx.save();
-    ctx.globalAlpha = Math.max(0, alpha);
-    if (img && img.complete && img.naturalWidth > 0) {
-      ctx.drawImage(img, cx - w / 2, cy - h / 2, w, h);
-    } else {
-      ctx.fillStyle = KIND_COLOR[anim.kind] || '#fff';
-      ctx.beginPath();
-      ctx.ellipse(cx, cy, w * 0.35, h * 0.28, 0, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.restore();
-  }
-
-  describeSlot(slotIndex) {
-    const st = this.cupState[slotIndex];
-    if (!st) return '';
-    const parts = [];
-    if (st.water) parts.push(KIND_LABEL.water);
-    if (st.milk) parts.push(KIND_LABEL.milk);
-    for (const k of ADD_KINDS) {
-      if (st[k]) parts.push(KIND_LABEL[k]);
-    }
-    return parts.join('+');
   }
 
   /** 当前杯匹配到的成品 id（废品/未成形则为 null） */

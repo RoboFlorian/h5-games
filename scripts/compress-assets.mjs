@@ -5,43 +5,48 @@ import sharp from 'sharp';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 
-/** 开局/局内会请求的资源；未列出的大图可删 */
+/** 开局/局内会请求的资源 */
 const KEEP = [
-  'assets/ui/bgup.png',
-  'assets/ui/bgdown.png',
-  'assets/animation/fox1.png',
-  'assets/animation/fox2.png',
-  'assets/animation/fox3.png',
-  'assets/animation/fox4.png',
+  'assets/ui/bgup-1.png',
+  'assets/ui/bgdown-1.png',
   'assets/item/human1.png',
   'assets/item/human2.png',
   'assets/item/human_speak.png',
   'assets/item/anger1.png',
   'assets/item/anger2.png',
-  'assets/item/pl_cocoa.png',
-  'assets/item/pl_coffee.png',
-  'assets/item/pl_lemon.png',
-  'assets/item/pl_mango.png',
-  'assets/item/pl_milk.png',
-  'assets/item/pl_peach.png',
-  'assets/item/pl_strawberry.png',
-  'assets/item/pl_tea.png',
-  'assets/item/pl_water.png',
-  'assets/item/sp_cocoa.png',
-  'assets/item/sp_coffee.png',
-  'assets/item/sp_latté.png',
-  'assets/item/sp_lemonwater.png',
-  'assets/item/sp_milktea.png',
-  'assets/item/sp_mmilk.png',
-  'assets/item/sp_peachwater.png',
-  'assets/item/sp_smilk.png',
-  'assets/item/sp_tea.png',
-];
-
-const REMOVE = [
-  'assets/ui/bg.png',
-  'assets/ui/bg1.png',
-  'assets/ui/bgdown1.png',
+  'assets/item/water.png',
+  'assets/item/milk.png',
+  'assets/item/touming.png',
+  'assets/item/mask.png',
+  'assets/item/wood_1.png',
+  'assets/item/wood.png',
+  'assets/item/blackboard.png',
+  'assets/item/coffeemachine.png',
+  'assets/item/tea.png',
+  'assets/item/sugar.png',
+  'assets/item/lemon.png',
+  'assets/item/starsugar.png',
+  'assets/item/coffee.png',
+  'assets/item/baboo.png',
+  'assets/item/scream.png',
+  'assets/item/tea1.png',
+  'assets/item/sugar1.png',
+  'assets/item/lemon1.png',
+  'assets/item/starsugar1.png',
+  'assets/item/coffee1.png',
+  'assets/item/baboo1.png',
+  'assets/item/wb.png',
+  'assets/item/tb.png',
+  'assets/item/cb.png',
+  'assets/item/lwb.png',
+  'assets/item/lwb1.png',
+  'assets/item/mb.png',
+  'assets/item/mb-1.png',
+  'assets/item/mt.png',
+  'assets/item/mtb.png',
+  'assets/item/lb.png',
+  'assets/item/lb1.png',
+  'assets/item/failb.png',
 ];
 
 async function compressOne(rel) {
@@ -54,7 +59,6 @@ async function compressOne(rel) {
   const buf = await sharp(file)
     .png({ compressionLevel: 9, palette: true, quality: 80, effort: 10 })
     .toBuffer();
-  // 若调色板反而更大，再试标准有损压缩级
   let out = buf;
   if (buf.length >= before) {
     out = await sharp(file).png({ compressionLevel: 9, quality: 80 }).toBuffer();
@@ -66,14 +70,6 @@ async function compressOne(rel) {
     );
   } else {
     console.log(`keep ${rel} ${(before / 1024).toFixed(1)}KB (no win)`);
-  }
-}
-
-for (const rel of REMOVE) {
-  const file = path.join(ROOT, rel);
-  if (fs.existsSync(file)) {
-    fs.unlinkSync(file);
-    console.log('removed', rel);
   }
 }
 

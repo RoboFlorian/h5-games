@@ -7,6 +7,7 @@ import {
   BASE_INGREDIENTS,
   getPathRecipesForTier,
   isRecipeAllowedForTier,
+  getRecipeAddonCount,
 } from '../config/GameConfig.js';
 
 /** 场上同款订单同时最多 2 个（不允许 3 个完全相同） */
@@ -47,18 +48,6 @@ export function getDifficultyTier(successCount = 0) {
   if (n >= DIFFICULTY_SUCCESS_GATES[1]) return 2;
   if (n >= DIFFICULTY_SUCCESS_GATES[0]) return 1;
   return 0;
-}
-
-/** 配方额外原料数（不含水/牛奶基底） */
-export function getRecipeAddonCount(recipe) {
-  const ings = recipe?.ingredients || [];
-  return ings.filter((id) => !BASE_INGREDIENTS.has(id)).length;
-}
-
-/** 该档位允许的最大额外原料数 */
-export function getMaxAddonForTier(tier = 0) {
-  const t = Math.max(0, Math.min(3, tier | 0));
-  return t; // 0/1/2/3
 }
 
 /** 该档位场上最多同时几位顾客 */
@@ -175,14 +164,14 @@ function recipeForResult(resultId) {
 }
 
 /**
- * 从顾客列表汇总「订单还缺的原料」次数（speak/wait 都算）
+ * 从顾客列表汇总「订单还缺的原料」次数（进场/说话/等待都算，订单生成时已定）
  * @param {Array<{ phase?: string, order?: object, fulfilling?: boolean }>} customers
  */
 export function countOrderDemandFromCustomers(customers = []) {
   /** @type {Record<string, number>} */
   const demand = {};
   for (const c of customers) {
-    if (c.phase !== 'speak' && c.phase !== 'wait') continue;
+    if (c.phase !== 'enter' && c.phase !== 'speak' && c.phase !== 'wait') continue;
     if (c.fulfilling) continue;
     for (const item of getOrderItems(c.order)) {
       if (item.delivered) continue;

@@ -45,7 +45,8 @@ export const DRINKS = [
  * 外观是「阶段变化」：杯里每多一种料，立刻重新匹配；
  * 只要当前原料集合「包含」某配方的全部原料，就切到该成品贴图；
  * 若同时满足多个配方，取原料种类最多的那个（更完整的阶段）。
- * 若杯内原料不是任何配方的子集 → 废品 fail（failb.png）。
+ * 若已加水/牛奶且原料不是任何配方子集 → 废品 fail（failb.png）；
+ * 还没加液体时，干料混错也不显示废液（仍是空杯外观）。
  *
  * 原料 id tea = 茶叶（货架料）；成品「茶」是 brewed_tea（tb.png）
  * 例：水 → 白水；再加茶叶 → 茶；再加柠檬 → 柠檬茶
@@ -70,13 +71,55 @@ export const RECIPES = [
   { name: '拿铁星', ingredients: ['water', 'coffee', 'scream', 'starsugar'], result: 'latte_star' },
 ];
 
-/** 空杯贴图 */
-export const EMPTY_CUP_SPRITE = 'bottle.png';
-/** 配错废品杯贴图 */
+/** 空杯 / 透明杯身贴图 */
+export const EMPTY_CUP_SPRITE = 'touming.png';
+/** 杯身玻璃层（与空杯同一张） */
+export const CUP_GLASS_SPRITE = 'touming.png';
+/** 液体遮罩：只露出杯内液体区域 */
+export const CUP_MASK_SPRITE = 'mask.png';
+export const CUP_GLASS_URL = `./assets/item/${CUP_GLASS_SPRITE}`;
+export const CUP_MASK_URL = `./assets/item/${CUP_MASK_SPRITE}`;
+/** 配错废品杯贴图（作为液体覆盖层） */
 export const FAIL_CUP_SPRITE = 'failb.png';
 /** 托盘杯废品外观 id（不是可交付饮品） */
 export const FAIL_CUP_VISUAL = 'fail';
 
+/**
+ * 杯内「小料层」原料：画在液体层之上（与液体分开）
+ * 对应贴图见 CUP_TOPPING_SPRITES；无可用贴图时退回整杯成品图
+ */
+export const CUP_TOPPING_INGREDIENTS = [];
+
+/**
+ * 小料层贴图（相对 assets/item/，建议与杯子同尺寸，仅含小料+透明底）
+ * 当前无独立小料层资源，留空；珍珠等走整杯成品图
+ */
+export const CUP_TOPPING_SPRITES = {};
+
+/**
+ * 当小料层可贴图可用时，成品改用「纯液体」贴图（去掉烘焙进图里的珍珠等）
+ * key = 成品 id，value = 液体贴图文件名
+ */
+export const DRINK_LIQUID_SPRITE = {
+  pearl_milk: 'mb.png',
+  pearl_sweet_milk: 'mb.png',
+  pearl_milk_tea: 'mt.png',
+};
+
+export function cupToppingSpriteUrl(kind) {
+  const file = CUP_TOPPING_SPRITES[kind];
+  return file ? `./assets/item/${file}` : null;
+}
+
+/** 杯态里应画在小料层的原料 id 列表 */
+export function getCupToppingIds(st) {
+  if (!st) return [];
+  const out = [];
+  for (const id of CUP_TOPPING_INGREDIENTS) {
+    if (st[id]) out.push(id);
+  }
+  return out;
+}
 const ITEM_MAP = new Map([
   ...MATERIALS.map(m => [m.id, { ...m, kind: 'material' }]),
   ...DRINKS.map(d => [d.id, {
@@ -111,7 +154,7 @@ export function formatRecipeIngredientNames(recipe) {
   return recipe.ingredients.map(id => getItem(id)?.name || id).join('+');
 }
 
-/** 水 / 牛奶：制作饮品时必须先选其一作为基底，二者不能混加 */
+/** 水 / 牛奶：饮品基底（可同杯添加；无对应配方时按废品处理） */
 export const BASE_INGREDIENTS = new Set(['water', 'milk']);
 
 /**
@@ -195,7 +238,6 @@ export function getCupIngredientIds(st) {
 export function isCupStateOnRecipePath(st, difficultyTier = 3) {
   const keys = getCupIngredientIds(st);
   if (!keys.length) return true;
-  if (st.water && st.milk) return false;
   return getPathRecipesForTier(difficultyTier).some((r) => {
     const ings = r.ingredients || [];
     return keys.every(id => ings.includes(id));
@@ -203,8 +245,8 @@ export function isCupStateOnRecipePath(st, difficultyTier = 3) {
 }
 
 /**
- * 根据杯内已加原料，匹配当前阶段成品 id；匹配不到返回 null（空杯）
- * 规则：必须先有水或牛奶基底（且不能混）；配方基底须一致；原料种数最多优先
+ * 根据杯内已加原料，匹配当前阶段成品 id；匹配不到返回 null（空杯/未成形）
+ * 规则：有基底时按配方匹配（原料种数最多优先）；无基底时不算成品
  * 注意：配错废品请用 isCupStateOnRecipePath / resolveTrayCupVisualId，本函数只匹配合法成品
  * @param {Record<string, boolean>} st
  * @param {number} [difficultyTier=3]
@@ -213,8 +255,7 @@ export function isCupStateOnRecipePath(st, difficultyTier = 3) {
 export function resolveDrinkFromCupState(st, difficultyTier = 3) {
   if (!st) return null;
   if (!isCupStateOnRecipePath(st, difficultyTier)) return null;
-  const cupBase = st.water ? 'water' : (st.milk ? 'milk' : null);
-  if (!cupBase) return null;
+  if (!st.water && !st.milk) return null;
 
   const list = getPathRecipesForTier(difficultyTier)
     .slice()
@@ -222,8 +263,6 @@ export function resolveDrinkFromCupState(st, difficultyTier = 3) {
   for (const r of list) {
     const ings = r.ingredients || [];
     if (!ings.length) continue;
-    const recipeBase = getRecipeBase(r);
-    if (recipeBase && recipeBase !== cupBase) continue;
     if (ings.every(id => !!st[id])) return r.result;
   }
   return null;
@@ -231,6 +270,7 @@ export function resolveDrinkFromCupState(st, difficultyTier = 3) {
 
 /**
  * 托盘杯外观 id：empty / fail / 成品 id
+ * 无液体（水/牛奶）时绝不显示 fail——固体混错不会变成废液
  * @param {Record<string, boolean>} st
  * @param {number} [difficultyTier=3]
  * @returns {string}
@@ -238,7 +278,10 @@ export function resolveDrinkFromCupState(st, difficultyTier = 3) {
 export function resolveTrayCupVisualId(st, difficultyTier = 3) {
   const keys = getCupIngredientIds(st);
   if (!keys.length) return 'empty';
-  if (!isCupStateOnRecipePath(st, difficultyTier)) return FAIL_CUP_VISUAL;
+  const hasLiquid = !!(st.water || st.milk);
+  if (!isCupStateOnRecipePath(st, difficultyTier)) {
+    return hasLiquid ? FAIL_CUP_VISUAL : 'empty';
+  }
   return resolveDrinkFromCupState(st, difficultyTier) || 'empty';
 }
 
@@ -258,11 +301,18 @@ export function trayCupSpriteUrl(visualId) {
 /** 全部托盘杯成品贴图路径（预加载用） */
 export function allTrayCupSpriteUrls() {
   const urls = [
-    `./assets/item/${EMPTY_CUP_SPRITE}`,
+    CUP_GLASS_URL,
+    CUP_MASK_URL,
     `./assets/item/${FAIL_CUP_SPRITE}`,
   ];
   for (const d of DRINKS) {
     if (d.sprite) urls.push(`./assets/item/${d.sprite}`);
+  }
+  for (const file of Object.values(DRINK_LIQUID_SPRITE)) {
+    if (file) urls.push(`./assets/item/${file}`);
+  }
+  for (const file of Object.values(CUP_TOPPING_SPRITES)) {
+    if (file) urls.push(`./assets/item/${file}`);
   }
   return [...new Set(urls)];
 }

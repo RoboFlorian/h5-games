@@ -1,30 +1,30 @@
 {
-  "_version": 99,
+  "_version": 116,
   "mode": "A",
   "design": {
     "width": 390,
     "height": 844
   },
   "assets": {
-    "backgroundUp": "./assets/ui/bgup.png",
-    "backgroundDown": "./assets/ui/bgdown.png"
+    "backgroundUp": "./assets/ui/bgup-1.png",
+    "backgroundDown": "./assets/ui/bgdown-1.png"
   },
   "customers": {
-    "itemScale": 0.24,
+    "itemScale": 0.20,
     "previewSprite": "human1.png",
     "positions": [
-      { "id": "cs0", "x": 80, "y": 347, "itemScale": 0.24 },
-      { "id": "cs1", "x": 200, "y": 347, "itemScale": 0.24 },
-      { "id": "cs2", "x": 320, "y": 347, "itemScale": 0.24 }
+      { "id": "cs0", "x": 80, "y": 250, "itemScale": 0.20 },
+      { "id": "cs1", "x": 200, "y": 250, "itemScale": 0.20 },
+      { "id": "cs2", "x": 320, "y": 250, "itemScale": 0.20 }
     ]
   },
   "woodProp": {
     "sprite": "./assets/item/wood_1.png",
     "itemScale": 0.275,
     "positions": [
-      { "id": "woodL", "x": 80, "y": 358, "itemScale": 0.275 },
-      { "id": "woodC", "x": 200, "y": 358, "itemScale": 0.275 },
-      { "id": "woodR", "x": 320, "y": 358, "itemScale": 0.275 }
+      { "id": "woodL", "x": 80, "y": 260, "itemScale": 0.275 },
+      { "id": "woodC", "x": 200, "y": 260, "itemScale": 0.275 },
+      { "id": "woodR", "x": 320, "y": 260, "itemScale": 0.275 }
     ]
   },
   "blackboardProp": {
@@ -32,7 +32,7 @@
     "visible": false,
     "itemScale": 0.26,
     "positions": [
-      { "id": "blackboard0", "x": 308, "y": 366, "itemScale": 0.26 }
+      { "id": "blackboard0", "x": 308, "y": 310, "itemScale": 0.26 }
     ]
   },
   "waterProp": {
@@ -41,35 +41,35 @@
     "withShadow": false,
     "shadow": { "rxRatio": 0.34, "ryRatio": 0.05, "opacity": 0.28, "offsetXRatio": -0.08 },
     "positions": [
-      { "id": "water0", "x": 330, "y": 445, "itemScale": 0.55 }
+      { "id": "water0", "x": 330, "y": 395, "itemScale": 0.55 }
     ]
   },
   "bottleProp": {
-    "sprite": "./assets/item/bottle.png",
+    "sprite": "./assets/item/touming.png",
     "visible": true,
     "itemScale": 0.51,
     "withShadow": false,
     "shadow": { "rxRatio": 0.34, "ryRatio": 0.05, "opacity": 0.28, "offsetXRatio": -0.08 },
     "positions": [
-      { "id": "bottle0", "x": 55, "y": 445, "itemScale": 0.51 }
+      { "id": "bottle0", "x": 55, "y": 395, "itemScale": 0.51 }
     ]
   },
   "teaProp": {
     "sprite": "./assets/item/tea.png",
     "visible": true,
     "itemScale": 0.44,
-    "shadow": { "rxRatio": 0.42, "ryRatio": 0.06, "opacity": 0.3 },
+    "shadow": { "rxRatio": 0.42, "ryRatio": 0.05, "opacity": 0.22 },
     "positions": [
-      { "id": "tea0", "x": 52, "y": 525, "itemScale": 0.44 }
+      { "id": "tea0", "x": 52, "y": 498, "itemScale": 0.44 }
     ]
   },
   "sugarProp": {
     "sprite": "./assets/item/sugar.png",
     "visible": true,
     "itemScale": 0.44,
-    "shadow": { "rxRatio": 0.42, "ryRatio": 0.06, "opacity": 0.3 },
+    "shadow": { "rxRatio": 0.42, "ryRatio": 0.05, "opacity": 0.22 },
     "positions": [
-      { "id": "sugar0", "x": 142, "y": 628, "itemScale": 0.44 }
+      { "id": "sugar0", "x": 322, "y": 498, "itemScale": 0.44 }
     ]
   },
   "milkProp": {
@@ -86,52 +86,52 @@
       "anchorY": 0.90
     },
     "positions": [
-      { "id": "milk0", "x": 192, "y": 445, "itemScale": 0.55 }
+      { "id": "milk0", "x": 192, "y": 395, "itemScale": 0.55 }
     ]
   },
   "lemonProp": {
     "sprite": "./assets/item/lemon.png",
     "visible": true,
     "itemScale": 0.44,
-    "shadow": { "rxRatio": 0.42, "ryRatio": 0.06, "opacity": 0.3 },
+    "shadow": { "rxRatio": 0.42, "ryRatio": 0.05, "opacity": 0.22 },
     "positions": [
-      { "id": "lemon0", "x": 142, "y": 525, "itemScale": 0.44 }
+      { "id": "lemon0", "x": 232, "y": 498, "itemScale": 0.44 }
     ]
   },
   "starsugarProp": {
     "sprite": "./assets/item/starsugar.png",
     "visible": true,
     "itemScale": 0.44,
-    "shadow": { "rxRatio": 0.42, "ryRatio": 0.06, "opacity": 0.3 },
+    "shadow": { "rxRatio": 0.42, "ryRatio": 0.05, "opacity": 0.22 },
     "positions": [
-      { "id": "starsugar0", "x": 52, "y": 628, "itemScale": 0.44 }
+      { "id": "starsugar0", "x": 232, "y": 628, "itemScale": 0.44 }
     ]
   },
   "coffeeProp": {
     "sprite": "./assets/item/coffee.png",
     "visible": true,
     "itemScale": 0.44,
-    "shadow": { "rxRatio": 0.42, "ryRatio": 0.06, "opacity": 0.3 },
+    "shadow": { "rxRatio": 0.42, "ryRatio": 0.05, "opacity": 0.22 },
     "positions": [
-      { "id": "coffee0", "x": 232, "y": 525, "itemScale": 0.44 }
+      { "id": "coffee0", "x": 142, "y": 498, "itemScale": 0.44 }
     ]
   },
   "babooProp": {
     "sprite": "./assets/item/baboo.png",
     "visible": true,
     "itemScale": 0.44,
-    "shadow": { "rxRatio": 0.42, "ryRatio": 0.06, "opacity": 0.3 },
+    "shadow": { "rxRatio": 0.42, "ryRatio": 0.05, "opacity": 0.22 },
     "positions": [
-      { "id": "baboo0", "x": 232, "y": 628, "itemScale": 0.44 }
+      { "id": "baboo0", "x": 52, "y": 628, "itemScale": 0.44 }
     ]
   },
   "screamProp": {
     "sprite": "./assets/item/scream.png",
     "visible": true,
     "itemScale": 0.4,
-    "shadow": { "rxRatio": 0.42, "ryRatio": 0.06, "opacity": 0.3 },
+    "shadow": { "rxRatio": 0.42, "ryRatio": 0.05, "opacity": 0.22 },
     "positions": [
-      { "id": "scream0", "x": 322, "y": 628, "itemScale": 0.4 }
+      { "id": "scream0", "x": 142, "y": 628, "itemScale": 0.4 }
     ]
   },
   "shelfTrayProp": {
@@ -140,14 +140,14 @@
     "itemScale": 0.21,
     "shadow": { "rxRatio": 0.4, "ryRatio": 0.08, "opacity": 0.22 },
     "positions": [
-      { "id": "shelfTray0", "x": 52, "y": 560, "itemScale": 0.21 },
-      { "id": "shelfTray1", "x": 142, "y": 560, "itemScale": 0.21 },
-      { "id": "shelfTray2", "x": 232, "y": 560, "itemScale": 0.21 },
-      { "id": "shelfTray3", "x": 322, "y": 560, "itemScale": 0.21 },
-      { "id": "shelfTray4", "x": 52, "y": 663, "itemScale": 0.21 },
-      { "id": "shelfTray5", "x": 142, "y": 663, "itemScale": 0.21 },
-      { "id": "shelfTray6", "x": 232, "y": 663, "itemScale": 0.21 },
-      { "id": "shelfTray7", "x": 322, "y": 663, "itemScale": 0.21 }
+      { "id": "shelfTray0", "x": 52, "y": 540, "itemScale": 0.21 },
+      { "id": "shelfTray1", "x": 142, "y": 540, "itemScale": 0.21 },
+      { "id": "shelfTray2", "x": 232, "y": 540, "itemScale": 0.21 },
+      { "id": "shelfTray3", "x": 322, "y": 540, "itemScale": 0.21 },
+      { "id": "shelfTray4", "x": 52, "y": 633, "itemScale": 0.21 },
+      { "id": "shelfTray5", "x": 142, "y": 633, "itemScale": 0.21 },
+      { "id": "shelfTray6", "x": 232, "y": 633, "itemScale": 0.21 },
+      { "id": "shelfTray7", "x": 322, "y": 633, "itemScale": 0.21 }
     ]
   },
   "coffeemachineProp": {
@@ -156,22 +156,22 @@
     "itemScale": 0.3,
     "shadow": { "rxRatio": 0.4, "ryRatio": 0.06, "opacity": 0.28 },
     "positions": [
-      { "id": "coffeemachine0", "x": 88, "y": 445, "itemScale": 0.3 }
+      { "id": "coffeemachine0", "x": 88, "y": 395, "itemScale": 0.3 }
     ]
   },
   "workAreas": {
     "cupScale": 0.22,
     "focusCupScale": 0.24,
     "focusX": 195,
-    "focusY": 358,
+    "focusY": 280,
     "placedCupSitInset": 10,
     "cupOffsetX": 0,
     "cupOffsetY": 0,
-    "trayCupSprite": "./assets/item/bottle.png",
+    "trayCupSprite": "./assets/item/touming.png",
+    "cupMaskSprite": "./assets/item/mask.png",
     "discardArea": {
-      "sprite": "./assets/ui/area-mid.png",
       "x": 195,
-      "y": 800,
+      "y": 755,
       "itemScale": 0.75
     },
     "positions": []

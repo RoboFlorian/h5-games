@@ -1,4 +1,4 @@
-// 玩法指针：菜单 / 结算 / 帮助 / 编辑；点选 + 拖杯子到丢弃区
+// 玩法指针：菜单 / 结算 / 帮助 / 编辑；点选 + 左右甩杯丢弃
 
 function designFromClient(game, clientX, clientY) {
   const rect = game.renderer.canvas.getBoundingClientRect();
@@ -36,7 +36,6 @@ export function bindPlayPointer(game) {
     if (result.handled) {
       activePointerId = pointerId;
       e.preventDefault();
-      if (result.delivered && game.mode === 'play') game._tryMatchDeliveries();
       game.requestDraw();
     }
   };
